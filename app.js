@@ -154,7 +154,7 @@
       '> INITIALIZING CHRONO-MONITOR ............ OK',
       '> LOADING CASE FILES ...................... OK',
       `> TIMELINES ON RECORD ..................... ${String(archive.goals.length).padStart(3, '0')}`,
-      '> CALIBRATING PRIME TIMELINE ............. OK',
+      '> CALIBRATING LIFE LINE .................. OK',
       '',
       'WELCOME BACK, AGENT. YOUR GOALS AWAIT.',
     ];
@@ -228,10 +228,11 @@
     const width = Math.max(viewW, MARGIN_L + MARGIN_R + totalDays * ppd);
     const x = (d) => MARGIN_L + ((typeof d === 'string' ? parseDate(d) : d) - min) / DAY * ppd;
 
-    // Lanes alternate above/below the prime timeline.
+    // Lanes alternate above/below the Life Line, which sits in the exact vertical center.
     const above = Math.ceil(goals.length / 2), below = Math.floor(goals.length / 2);
-    const mainY = 46 + Math.max(1, above) * LANE;
-    const height = mainY + Math.max(1, below) * LANE + 56;
+    const half = Math.max(1, above, below) * LANE + 40;
+    const mainY = half;
+    const height = half * 2 + 24; // extra room at the bottom for the month axis
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -259,13 +260,24 @@
       m = new Date(m.getFullYear(), m.getMonth() + 1, 1);
     }
 
-    // Prime timeline
-    el('line', { x1: 0, x2: width, y1: mainY, y2: mainY, class: 'prime-line' }, svg);
-    const pl = el('text', { x: 10, y: mainY - 10, class: 'prime-label' }, svg);
-    pl.textContent = 'PRIME TIMELINE';
+    // Life Line: the central spine every goal branches from.
+    const nowX = x(t);
+    el('line', { x1: 0, x2: width, y1: mainY, y2: mainY, class: 'life-aura' }, svg);
+    // (no SVG filter here: filters drop zero-height elements like a straight line)
+    el('line', { x1: 0, x2: nowX, y1: mainY, y2: mainY, class: 'life-glow lived' }, svg);
+    el('line', { x1: nowX, x2: width, y1: mainY, y2: mainY, class: 'life-glow ahead' }, svg);
+    el('line', { x1: 0, x2: nowX, y1: mainY, y2: mainY, class: 'life-line lived' }, svg);
+    el('line', { x1: nowX, x2: width, y1: mainY, y2: mainY, class: 'life-line ahead' }, svg);
+    el('line', { x1: 0, x2: width, y1: mainY, y2: mainY, class: 'life-flow' }, svg);
+    const pl = el('text', { x: 10, y: mainY - 12, class: 'life-label' }, svg);
+    pl.textContent = '◆ LIFE LINE ◆';
+    const lv = el('text', { x: nowX - 22, y: mainY + 30, 'text-anchor': 'end', class: 'life-sub' }, svg);
+    lv.textContent = '◀ LIVED';
+    const ah = el('text', { x: nowX + 22, y: mainY + 30, class: 'life-sub' }, svg);
+    ah.textContent = 'AHEAD ▶';
 
     // Present marker
-    const nx = x(t);
+    const nx = nowX;
     el('line', { x1: nx, x2: nx, y1: 6, y2: height - 30, class: 'now-line' }, svg);
     const nl = el('text', { x: nx + 5, y: 16, class: 'now-label' }, svg);
     nl.textContent = '▼ PRESENT';
@@ -357,6 +369,11 @@
 
       grp.dataset.tip = `<b>${esc(g.code)} — ${esc(g.title)}</b><br>STATUS: ${STATUS_TEXT[st]}<br>PROGRESS: ${Math.round(p * 100)}%<br>${fmt(g.start)} → ${fmt(g.target)}`;
     });
+
+    // "You are here" beacon on the Life Line
+    el('circle', { cx: nowX, cy: mainY, r: 14, class: 'life-pulse' }, svg);
+    const you = el('circle', { cx: nowX, cy: mainY, r: 7, class: 'life-now' }, svg);
+    you.dataset.tip = `<b>YOU ARE HERE</b><br>${fmt(t)}`;
   }
 
   // Tooltip + selection on timeline

@@ -158,8 +158,18 @@ main { padding: 0 28px 24px; display: flex; flex-direction: column; gap: 16px; }
 #timeline text { font-family: var(--mono); fill: var(--cream); }
 .axis-tick { stroke: rgba(255,165,58,.12); }
 .axis-label { font-size: 11px; fill: var(--dim) !important; letter-spacing: .1em; }
-.prime-line { stroke: var(--prime); stroke-width: 5; filter: url(#glow); }
-.prime-label { font-family: var(--pixel) !important; font-size: 16px; fill: var(--prime) !important; letter-spacing: .15em; }
+.life-aura { stroke: var(--prime); stroke-width: 22; opacity: .08; }
+.life-glow { stroke: var(--prime); stroke-width: 12; opacity: .28; }
+.life-line { stroke: var(--prime); stroke-width: 5; stroke-linecap: round; }
+.life-line.ahead { opacity: .5; }
+.life-glow.ahead { opacity: .12; }
+.life-flow { stroke: #fff3dc; stroke-width: 2; stroke-dasharray: 3 26; opacity: .8; animation: lifeFlow 2.4s linear infinite; pointer-events: none; }
+@keyframes lifeFlow { to { stroke-dashoffset: -29; } }
+.life-label { font-family: var(--pixel) !important; font-size: 20px; fill: var(--prime) !important; letter-spacing: .2em; paint-order: stroke; stroke: #120a03; stroke-width: 5px; }
+.life-sub { font-size: 10px; fill: var(--dim) !important; letter-spacing: .18em; paint-order: stroke; stroke: #120a03; stroke-width: 4px; }
+.life-now { fill: var(--prime); stroke: #120a03; stroke-width: 3; filter: url(#glow); cursor: help; }
+.life-pulse { fill: none; stroke: var(--prime); stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: lifePulse 1.8s ease-out infinite; pointer-events: none; }
+@keyframes lifePulse { from { transform: scale(.5); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
 .now-line { stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 4 4; }
 .now-label { font-size: 11px; fill: var(--amber) !important; letter-spacing: .15em; }
 .branch { fill: none; stroke-width: 3; stroke-linecap: round; filter: url(#glow); cursor: pointer; transition: stroke-width .15s; }
