@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>T.G.A. — Temporal Goals Authority</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="crt" aria-hidden="true"></div>
+
+  <!-- Boot sequence -->
+  <div id="boot" class="boot">
+    <pre id="bootText"></pre>
+    <button id="bootSkip" class="btn btn-ghost">[ SKIP ]</button>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="seal" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" /><circle cx="32" cy="32" r="21" /><path d="M32 14v18l12 8" /><path d="M6 32h6M52 32h6M32 6v4M32 54v4" /></svg>
+      </div>
+      <div>
+        <h1>TEMPORAL GOALS AUTHORITY</h1>
+        <p class="tagline">DEPT. OF PERSONAL TIMELINE MANAGEMENT &nbsp;//&nbsp; KEEP YOUR TIMELINE IN ORDER</p>
+      </div>
+    </div>
+    <div class="clock">
+      <span class="label">PRESENT MOMENT</span>
+      <span id="clock">--:--:--</span>
+      <span id="dateNow" class="small"></span>
+    </div>
+  </header>
+
+  <section class="stats">
+    <div class="stat"><span class="stat-num" id="statActive">0</span><span class="stat-label">ACTIVE TIMELINES</span></div>
+    <div class="stat"><span class="stat-num ok" id="statSealed">0</span><span class="stat-label">SEALED (ACHIEVED)</span></div>
+    <div class="stat"><span class="stat-num warn" id="statRisk">0</span><span class="stat-label">BRANCHING (AT RISK)</span></div>
+    <div class="stat"><span class="stat-num bad" id="statNexus">0</span><span class="stat-label">NEXUS EVENTS (OVERDUE)</span></div>
+    <div class="stat wide">
+      <span class="stat-label">OVERALL TEMPORAL INTEGRITY</span>
+      <div class="meter"><div id="integrityBar" class="meter-fill"></div></div>
+      <span class="stat-num small" id="statIntegrity">0%</span>
+    </div>
+  </section>
+
+  <nav class="toolbar">
+    <button id="btnNew" class="btn btn-primary">+ OPEN NEW TIMELINE</button>
+    <div class="group">
+      <span class="label">ZOOM</span>
+      <button class="btn" data-zoom="out" title="Zoom out">−</button>
+      <button class="btn" data-zoom="fit">FIT</button>
+      <button class="btn" data-zoom="in" title="Zoom in">+</button>
+      <button class="btn" data-zoom="now">JUMP TO PRESENT</button>
+    </div>
+    <div class="group">
+      <button id="btnExport" class="btn">EXPORT ARCHIVE</button>
+      <label class="btn">IMPORT ARCHIVE<input id="fileImport" type="file" accept="application/json" hidden /></label>
+      <button id="btnSound" class="btn" title="Toggle sound">SOUND: ON</button>
+    </div>
+  </nav>
+
+  <main>
+    <section class="panel monitor">
+      <div class="panel-head">
+        <span>◉ TIMELINE MONITOR</span>
+        <span class="legend">
+          <i class="lg lg-prime"></i>LIFE LINE
+          <i class="lg lg-stable"></i>STABLE
+          <i class="lg lg-risk"></i>BRANCHING
+          <i class="lg lg-nexus"></i>NEXUS
+          <i class="lg lg-sealed"></i>SEALED
+          <i class="lg lg-decay"></i>DECAYING (IDLE)
+        </span>
+      </div>
+      <div id="timelineWrap" class="timeline-wrap">
+        <svg id="timeline" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="emptyState" class="empty hidden">
+          <p>NO TIMELINES ON RECORD.</p>
+          <p class="small">Open a new timeline to begin monitoring your goals.</p>
+        </div>
+      </div>
+      <div id="tooltip" class="tooltip hidden"></div>
+    </section>
+
+    <section class="panel files">
+      <div class="panel-head">
+        <span>▤ CASE FILES</span>
+        <div class="filters" id="filters">
+          <button class="chip active" data-filter="all">ALL</button>
+          <button class="chip" data-filter="stable">STABLE</button>
+          <button class="chip" data-filter="risk">BRANCHING</button>
+          <button class="chip" data-filter="nexus">NEXUS</button>
+          <button class="chip" data-filter="sealed">SEALED</button>
+        </div>
+      </div>
+      <div id="cards" class="cards"></div>
+    </section>
+  </main>
+
+  <!-- Case file drawer -->
+  <aside id="drawer" class="drawer" aria-hidden="true">
+    <div class="drawer-inner" id="drawerBody"></div>
+  </aside>
+
+  <!-- New / edit modal -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <form id="goalForm" class="modal-card">
+      <div class="form-head">
+        <span id="formTitle">FORM TG-77B // TIMELINE REGISTRATION</span>
+        <button type="button" class="btn btn-ghost" data-close>✕</button>
+      </div>
+      <label>OBJECTIVE (GOAL TITLE)
+        <input name="title" required maxlength="80" placeholder="e.g. Run a half marathon" />
+      </label>
+      <label>MISSION BRIEF
+        <textarea name="description" rows="2" placeholder="Why does this timeline matter?"></textarea>
+      </label>
+      <div class="row">
+        <label>DIVISION
+          <select name="category">
+            <option>HEALTH</option><option>CAREER</option><option>LEARNING</option>
+            <option>FINANCE</option><option>CREATIVE</option><option>PERSONAL</option><option>OTHER</option>
+          </select>
+        </label>
+        <label>BRANCH POINT (START)
+          <input type="date" name="start" required />
+        </label>
+        <label>CONVERGENCE (TARGET)
+          <input type="date" name="target" required />
+        </label>
+      </div>
+      <label>MILESTONES <span class="hint">— one per line. Optional due date: <code>Milestone | 2027-03-01</code></span>
+        <textarea name="milestones" rows="5" placeholder="Run 5K without stopping | 2027-01-15&#10;Run 10K&#10;Register for race"></textarea>
+      </label>
+      <p class="form-error hidden" id="formError"></p>
+      <div class="form-actions">
+        <button type="button" class="btn" data-close>CANCEL</button>
+        <button type="submit" class="btn btn-primary">STAMP &amp; FILE</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="stamp" class="stamp hidden"></div>
+
+  <footer class="foot">
+    T.G.A. TERMINAL v1.0 &nbsp;//&nbsp; ALL RECORDS STORED LOCALLY IN THIS BROWSER &nbsp;//&nbsp; A fan-inspired retro tool
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
