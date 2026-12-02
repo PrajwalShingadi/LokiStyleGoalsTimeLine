@@ -64,7 +64,7 @@
           description: 'Build endurance from couch to 21.1 km. (Demo record — edit or prune it.)',
           start: iso(-60), target: iso(120), completedAt: null, createdAt: iso(-60),
           milestones: [ms('Run 5K without stopping', iso(-30), true), ms('Run 10K', iso(10)), ms('Run 15K', iso(60)), ms('Register for race', iso(80))],
-          logs: [log('Timeline opened.', -60), log('Milestone complete: Run 5K without stopping', -30)],
+          logs: [log('Check-in: 7K long run done.', -2), log('Milestone complete: Run 5K without stopping', -30), log('Timeline opened.', -60)],
         },
         {
           id: uid(), code: 'TG-0002', title: 'Ship a portfolio website', category: 'CAREER',
@@ -109,6 +109,28 @@
     if (g.milestones.length && elapsed > 0.15 && elapsed - progress(g) > 0.3) return 'risk';
     return 'stable';
   }
+  // ---------- Decay (inactivity) ----------
+  // Any logged action (ticking a milestone, adding one, a log note, a check-in, an edit)
+  // counts as activity. The longer a live goal goes without one, the more its branch decays.
+  const DECAY = [
+    { min: 0, level: 0, name: 'ACTIVE' },
+    { min: 7, level: 1, name: 'FADING' },
+    { min: 14, level: 2, name: 'UNSTABLE' },
+    { min: 30, level: 3, name: 'DECAYING' },
+  ];
+  function lastActivity(g) {
+    let last = parseDate(g.createdAt) || parseDate(g.start) || today();
+    g.logs.forEach((l) => { const d = new Date(l.at); if (d > last) last = d; });
+    const start = parseDate(g.start);
+    return start && start > last ? start : last; // a goal can't decay before it begins
+  }
+  function decay(g) {
+    if (g.completedAt) return { level: 0, name: 'ACTIVE', idle: 0 };
+    const idle = Math.max(0, Math.floor((Date.now() - lastActivity(g)) / DAY));
+    const d = [...DECAY].reverse().find((x) => idle >= x.min);
+    return { ...d, idle };
+  }
+
   const STATUS_TEXT = { stable: 'STABLE', risk: 'BRANCHING', nexus: 'NEXUS EVENT', sealed: 'SEALED' };
   const STATUS_ORDER = { nexus: 0, risk: 1, stable: 2, sealed: 3 };
   const getGoal = (id) => archive.goals.find((g) => g.id === id);
@@ -296,7 +318,8 @@
       const headX = sx + bend + (endX - sx - bend) * p;
       const cls = `st-${st}`;
 
-      const grp = el('g', { class: `branch-g${g.id === selectedId ? ' selected' : ''}`, 'data-id': g.id }, svg);
+      const dc = decay(g);
+      const grp = el('g', { class: `branch-g decay-${dc.level}${g.id === selectedId ? ' selected' : ''}`, 'data-id': g.id }, svg);
       const curve = `M${sx},${mainY} C${sx + 26},${mainY} ${sx + 18},${laneY} ${sx + bend},${laneY}`;
 
       // Remaining (future) path
@@ -366,8 +389,21 @@
       const code = el('text', { x: lx, y: laneY + 18, class: 'goal-code' }, grp);
       if (g.id === selectedId) code.setAttribute('visibility', 'hidden');
       code.textContent = `${g.code} // ${g.category} // ${Math.round(p * 100)}%`;
+      if (dc.level) {
+        const tag = el('tspan', { class: `decay-tag d${dc.level}` }, code);
+        tag.textContent = ` // ${dc.level === 3 ? '☠' : '◌'} ${dc.name} · ${dc.idle}D IDLE`;
+      }
 
-      grp.dataset.tip = `<b>${esc(g.code)} — ${esc(g.title)}</b><br>STATUS: ${STATUS_TEXT[st]}<br>PROGRESS: ${Math.round(p * 100)}%<br>${fmt(g.start)} → ${fmt(g.target)}`;
+      // Level 3: the branch sheds "temporal ash" that drifts away.
+      if (dc.level === 3) {
+        const from = sx + bend, to = Math.max(from + 40, Math.min(endX, x(t)));
+        for (let a = 0; a < 7; a++) {
+          const ax = from + ((to - from) * ((a * 37) % 100)) / 100;
+          el('circle', { cx: ax, cy: laneY, r: 1.6 + (a % 3) * 0.5, class: `ash ash-${up ? 'up' : 'down'}`, style: `animation-delay:${(a * 0.43) % 3}s` }, grp);
+        }
+      }
+
+      grp.dataset.tip = `<b>${esc(g.code)} — ${esc(g.title)}</b><br>STATUS: ${STATUS_TEXT[st]}<br>PROGRESS: ${Math.round(p * 100)}%<br>${fmt(g.start)} → ${fmt(g.target)}${dc.level ? `<br>DECAY: ${dc.name} — no activity for ${dc.idle} days` : ''}`;
     });
 
     // "You are here" beacon on the Life Line
@@ -450,7 +486,9 @@
       const left = daysBetween(t, parseDate(g.target));
       const when = st === 'sealed' ? `SEALED ${fmt(g.completedAt)}` : left >= 0 ? `T-MINUS ${left} DAYS` : `${-left} DAYS PAST CONVERGENCE`;
       const done = g.milestones.filter((m) => m.done).length;
-      return `<article class="card" data-id="${g.id}" tabindex="0">
+      const dc = decay(g);
+      return `<article class="card decay-${dc.level}" data-id="${g.id}" tabindex="0">
+        ${dc.level ? `<span class="card-decay">${dc.level === 3 ? '☠' : '◌'} ${dc.name} · IDLE ${dc.idle} DAYS</span>` : ''}
         <span class="status ${st}">${STATUS_TEXT[st]}</span>
         <div class="code">${esc(g.code)} // ${esc(g.category)}</div>
         <h3>${esc(g.title)}</h3>
@@ -490,6 +528,7 @@
     const g = getGoal(selectedId);
     if (!g) { closeDrawer(); return; }
     const st = status(g);
+    const dc = decay(g);
     const t = today();
     const p = Math.round(progress(g) * 100);
     const left = daysBetween(t, parseDate(g.target));
@@ -503,6 +542,7 @@
       <span class="badge ${st}">${STATUS_TEXT[st]}</span>
       ${g.description ? `<p class="brief">${esc(g.description)}</p>` : ''}
       <dl class="kv">
+        <dt>LAST ACTIVITY</dt><dd class="decay-txt d${dc.level}">${dc.idle === 0 ? 'TODAY' : `${dc.idle} DAYS AGO`}${dc.level ? ` — ${dc.name}` : ''}</dd>
         <dt>BRANCH POINT</dt><dd>${fmt(g.start)}</dd>
         <dt>CONVERGENCE</dt><dd>${fmt(g.target)}</dd>
         <dt>${g.completedAt ? 'SEALED ON' : left >= 0 ? 'TIME REMAINING' : 'DRIFT'}</dt>
@@ -538,6 +578,7 @@
       </ul>
 
       <div class="drawer-actions">
+        ${g.completedAt ? '' : '<button class="btn" data-act="checkin" title="Log that you worked on this goal today">REPORT IN ✎</button>'}
         <button class="btn" data-act="edit">EDIT FILE</button>
         ${g.completedAt ? '<button class="btn" data-act="reopen">REOPEN TIMELINE</button>' : '<button class="btn btn-ok" data-act="seal">SEAL TIMELINE ✓</button>'}
         <button class="btn btn-danger" data-act="prune">PRUNE TIMELINE</button>
@@ -568,6 +609,12 @@
     const act = e.target.dataset.act; if (!act) return;
     if (act === 'close') { sfx.click(); closeDrawer(); }
     if (act === 'edit') openModal(g);
+    if (act === 'checkin') {
+      const was = decay(g).level;
+      addLog(g, 'Check-in: worked on this goal.');
+      if (was) showStamp('RESTORED', 'green'); else sfx.good();
+      commit();
+    }
     if (act === 'seal') seal(g);
     if (act === 'reopen') { g.completedAt = null; addLog(g, 'Timeline reopened.'); showStamp('REOPENED'); commit(); }
     if (act === 'prune') {

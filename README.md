@@ -17,7 +17,16 @@ python3 -m http.server 8000
   - `BRANCHING`: a milestone is overdue, or progress is well behind the time elapsed.
   - `NEXUS EVENT`: past the target date. The branch flickers red.
   - `SEALED`: achieved. The branch merges back into the Life Line.
+- **Decay (inactivity)**: every action you take on a goal counts as activity: ticking or adding a milestone, writing a log note, editing it, or pressing **REPORT IN**. A live goal with no activity decays:
+  - 7+ idle days: `FADING`. The branch dims and flickers now and then.
+  - 14+ idle days: `UNSTABLE`. It dims further and starts to crack.
+  - 30+ idle days: `DECAYING`. It's nearly transparent, broken, glitching and shedding ash, and its title is struck through. Its folder card turns grey.
+
+  Any activity restores it straight away. Sealed goals never decay. Hover over a branch to see it clearly.
 - **Case Files**: click a card or a branch to open its file. Tick off milestones, add log entries, edit, seal, or prune the timeline.
-- **Archive**: everything is saved in your browser's `localStorage`. Use Export/Import to back it up as JSON.
+- **Storage**: there's no server or database. Everything is saved in your browser's `localStorage`, under the key `tga.archive.v1`.
+  - Data stays on that one browser on that one device. It doesn't sync to other devices or browsers.
+  - Clearing site data or browsing history, or using private/incognito mode, erases it.
+  - Use **Export Archive** to download a `.json` backup, and **Import Archive** to restore it or move it to another device.
 
 Demo timelines are seeded on first launch. Prune them when you're ready.

@@ -339,3 +339,48 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.7) sepia
   .clock #clock { font-size: 26px; }
   .seal svg { width: 40px; height: 40px; }
 }
+
+/* ---------- Decay (inactivity) ---------- */
+/* 1 FADING (7+ days idle) · 2 UNSTABLE (14+) · 3 DECAYING (30+). Hover restores full view. */
+.branch-g { transition: opacity .3s; }
+.branch-g.decay-1 { opacity: .72; animation: decayFlicker 5s infinite; }
+.branch-g.decay-2 { opacity: .5; animation: decayFlicker 2.6s infinite; }
+.branch-g.decay-2 .branch:not(.future) { stroke-dasharray: 46 5 8 5; }
+.branch-g.decay-3 { opacity: .36; animation: decayGlitch 3.2s infinite steps(1); }
+.branch-g.decay-3 .branch:not(.future) { stroke-dasharray: 14 10 3 13 22 8; filter: none; }
+.branch-g.decay-3 .goal-label { text-decoration: line-through; }
+.branch-g[class*="decay-"]:hover, .branch-g.selected { opacity: 1; animation: none; }
+@keyframes decayFlicker {
+  0%, 100% { opacity: var(--o, .6); }
+  91% { opacity: var(--o, .6); } 92% { opacity: .15; } 93% { opacity: var(--o, .6); } 95% { opacity: .25; } 96% { opacity: var(--o, .6); }
+}
+.branch-g.decay-1 { --o: .72; } .branch-g.decay-2 { --o: .5; } .branch-g.decay-3 { --o: .36; }
+@keyframes decayGlitch {
+  0%, 100% { transform: none; opacity: .36; }
+  20% { transform: translate(2px, -1px); opacity: .2; }
+  21% { transform: none; opacity: .36; }
+  63% { transform: translate(-3px, 1px); opacity: .12; }
+  64% { transform: translate(1px, 0); opacity: .36; }
+  65% { transform: none; }
+}
+.decay-tag { letter-spacing: .12em; }
+.decay-tag.d1 { fill: var(--dim) !important; }
+.decay-tag.d2 { fill: var(--risk) !important; }
+.decay-tag.d3 { fill: var(--nexus) !important; }
+.ash { fill: var(--dim); transform-box: fill-box; transform-origin: center; opacity: 0; pointer-events: none; }
+.ash-up { animation: ashUp 3s ease-out infinite; }
+.ash-down { animation: ashDown 3s ease-out infinite; }
+@keyframes ashUp { 0% { opacity: .9; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(10px, -26px) scale(.4); } }
+@keyframes ashDown { 0% { opacity: .9; transform: translate(0, 0); } 100% { opacity: 0; transform: translate(10px, 26px) scale(.4); } }
+
+/* Cards age with neglect */
+.card.decay-1 { filter: saturate(.8); }
+.card.decay-2 { filter: saturate(.55) brightness(.9); }
+.card.decay-3 { filter: grayscale(.75) brightness(.78); }
+.card.decay-3:hover { filter: none; }
+.card-decay { display: block; font-size: 10px; letter-spacing: .14em; color: #7a5528; margin-bottom: 2px; }
+.card.decay-3 .card-decay { color: #a3140b; font-weight: bold; }
+.decay-txt.d1 { color: var(--dim); }
+.decay-txt.d2 { color: var(--risk); }
+.decay-txt.d3 { color: var(--nexus); }
+.lg-decay { background: repeating-linear-gradient(90deg, var(--stable) 0 4px, transparent 4px 7px); opacity: .5; }
