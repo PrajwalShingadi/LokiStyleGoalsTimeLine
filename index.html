@@ -50,13 +50,6 @@
   <nav class="toolbar">
     <button id="btnNew" class="btn btn-primary">+ OPEN NEW TIMELINE</button>
     <div class="group">
-      <span class="label">ZOOM</span>
-      <button class="btn" data-zoom="out" title="Zoom out">−</button>
-      <button class="btn" data-zoom="fit">FIT</button>
-      <button class="btn" data-zoom="in" title="Zoom in">+</button>
-      <button class="btn" data-zoom="now">JUMP TO PRESENT</button>
-    </div>
-    <div class="group">
       <button id="btnExport" class="btn">EXPORT ARCHIVE</button>
       <label class="btn">IMPORT ARCHIVE<input id="fileImport" type="file" accept="application/json" hidden /></label>
       <button id="btnSound" class="btn" title="Toggle sound">SOUND: ON</button>
@@ -76,7 +69,39 @@
           <i class="lg lg-decay"></i>DECAYING (IDLE)
         </span>
       </div>
-      <div id="timelineWrap" class="timeline-wrap">
+      <div id="tlControls" class="tl-controls">
+        <div class="tl-row">
+          <button class="btn icon" data-tl="start" title="Jump to the beginning (Home)">⏮</button>
+          <button class="btn icon" data-tl="back" title="Scroll back in time (←)">◀</button>
+          <div id="scrub" class="scrub" title="Drag the window to scroll through time">
+            <div id="scrubMarks" class="scrub-marks"></div>
+            <div id="scrubWin" class="scrub-win"></div>
+          </div>
+          <button class="btn icon" data-tl="fwd" title="Scroll forward in time (→)">▶</button>
+          <button class="btn icon" data-tl="end" title="Jump to the end (End)">⏭</button>
+        </div>
+        <div class="tl-row wrap-row">
+          <div class="group">
+            <span class="label">ZOOM</span>
+            <button class="btn icon" data-tl="out" title="Zoom out (−)">−</button>
+            <input id="zoomSlider" class="zoom-slider" type="range" min="0" max="1000" value="0" aria-label="Zoom level" />
+            <button class="btn icon" data-tl="in" title="Zoom in (+)">+</button>
+            <span id="zoomReadout" class="zoom-readout">—</span>
+          </div>
+          <div class="group spans">
+            <span class="label">VIEW</span>
+            <button class="chip" data-span="30">1M</button>
+            <button class="chip" data-span="91">3M</button>
+            <button class="chip" data-span="182">6M</button>
+            <button class="chip" data-span="365">1Y</button>
+            <button class="chip" data-span="730">2Y</button>
+            <button class="chip" data-span="0">ALL</button>
+          </div>
+          <button class="btn" data-tl="now" title="Centre on today (T)">◉ PRESENT</button>
+        </div>
+        <p class="tl-hint">DRAG or SCROLL to travel through time · CTRL/⌘ + SCROLL or PINCH to zoom · Keys: ← → + − 0 T</p>
+      </div>
+      <div id="timelineWrap" class="timeline-wrap" tabindex="0" aria-label="Goal timeline. Use arrow keys to scroll and plus or minus to zoom.">
         <svg id="timeline" xmlns="http://www.w3.org/2000/svg"></svg>
         <div id="emptyState" class="empty hidden">
           <p>NO TIMELINES ON RECORD.</p>

@@ -11,7 +11,15 @@ python3 -m http.server 8000
 
 ## How it works
 - **Open New Timeline**: register a goal with a start (branch point), a target (convergence) and milestones (`Milestone | YYYY-MM-DD`, date optional).
-- **Timeline Monitor**: each goal branches off the Life Line, a glowing line through the center of the monitor (bright for time lived, dimmer for time ahead, with a pulsing "you are here" marker). A solid line shows progress made and a dashed line shows what's left. Milestones are nodes and the ◇ marks the target date. Drag to pan; use Ctrl/⌘ + scroll or the zoom buttons to zoom.
+- **Timeline Monitor**: each goal branches off the Life Line, a glowing line through the center of the monitor. It's bright for time lived and dimmer for time ahead, with a pulsing "you are here" marker. A solid line shows progress made and a dashed line shows what's left. Milestones are nodes and the ◇ marks the target date.
+- **Scroll & zoom**:
+  - **Scrubber bar**: shows your whole range of goals at a glance. Drag the highlighted window, or click anywhere on the bar, to jump there. ⏮ ◀ ▶ ⏭ step through time.
+  - **Zoom**: use the − / + buttons, the slider, or the view presets **1M · 3M · 6M · 1Y · 2Y · ALL**. Your zoom level is remembered.
+  - **Mouse**: drag the timeline or use the scroll wheel to travel through time. Ctrl/⌘ + scroll (or a trackpad pinch) zooms around the cursor.
+  - **Touch**: swipe to scroll, and pinch with two fingers to zoom.
+  - **Keyboard** (click the timeline first): ← → scroll (Shift for bigger steps), + − zoom, 0 shows all, T jumps to today, Home/End go to the start/end.
+  - **◉ PRESENT**: centers today. If everything already fits on screen, it zooms in to six months around today.
+  - **Goal names** slide along their branch so they stay visible while you scroll.
 - **Statuses**
   - `STABLE`: on track.
   - `BRANCHING`: a milestone is overdue, or progress is well behind the time elapsed.

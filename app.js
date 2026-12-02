@@ -35,7 +35,9 @@
   let prefs = Object.assign({ sound: true }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
   let selectedId = null;
   let filter = 'all';
-  let zoom = 1; // multiplier over "fit"
+  // Visible time span in days (null = fit everything). Remembered between visits.
+  let viewSpan = prefs.span === undefined ? 180 : prefs.span;
+  const MAX_PPD = 90; // max zoom: pixels per day
   let editingId = null;
 
   function load() {
@@ -246,7 +248,7 @@
     const totalDays = Math.max(30, daysBetween(min, max));
     const viewW = wrap.clientWidth || 900;
     const fitPpd = (viewW - MARGIN_L - MARGIN_R) / totalDays;
-    const ppd = fitPpd * zoom;
+    const ppd = clamp(viewSpan ? viewW / viewSpan : fitPpd, fitPpd, Math.max(fitPpd, MAX_PPD));
     const width = Math.max(viewW, MARGIN_L + MARGIN_R + totalDays * ppd);
     const x = (d) => MARGIN_L + ((typeof d === 'string' ? parseDate(d) : d) - min) / DAY * ppd;
 
@@ -258,7 +260,7 @@
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    geom = { x, width, ppd, fitPpd, min };
+    geom = { x, width, ppd, fitPpd, min, max, totalDays, viewW, labels: [] };
 
     // defs
     const defs = el('defs', {}, svg);
@@ -280,6 +282,22 @@
         lbl.textContent = step === 12 ? m.getFullYear() : `${MONTHS[m.getMonth()]} '${String(m.getFullYear()).slice(2)}`;
       }
       m = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+    }
+
+    // Week ticks (Mondays) when zoomed in close
+    if (ppd * 7 >= 56) {
+      let w = addDays(min, (8 - min.getDay()) % 7);
+      while (w <= max) {
+        const sinceMonth = (w.getDate() - 1) * ppd;
+        const toNextMonth = (new Date(w.getFullYear(), w.getMonth() + 1, 0).getDate() - w.getDate() + 1) * ppd;
+        if (sinceMonth > 68 && toNextMonth > 24) { // keep clear of the month labels
+          const wx = x(w);
+          el('line', { x1: wx, x2: wx, y1: height - 40, y2: height - 30, class: 'axis-tick week' }, axis);
+          const wl = el('text', { x: wx + 3, y: height - 12, class: 'axis-label week' }, axis);
+          wl.textContent = String(w.getDate()).padStart(2, '0');
+        }
+        w = addDays(w, 7);
+      }
     }
 
     // Life Line: the central spine every goal branches from.
@@ -389,6 +407,8 @@
       const code = el('text', { x: lx, y: laneY + 18, class: 'goal-code' }, grp);
       if (g.id === selectedId) code.setAttribute('visibility', 'hidden');
       code.textContent = `${g.code} // ${g.category} // ${Math.round(p * 100)}%`;
+      // Labels slide along their branch so they stay readable while scrolling.
+      geom.labels.push({ els: [title, code], lx, maxX: Math.max(lx, endX - 120) });
       if (dc.level) {
         const tag = el('tspan', { class: `decay-tag d${dc.level}` }, code);
         tag.textContent = ` // ${dc.level === 3 ? '☠' : '◌'} ${dc.name} · ${dc.idle}D IDLE`;
@@ -410,6 +430,7 @@
     el('circle', { cx: nowX, cy: mainY, r: 14, class: 'life-pulse' }, svg);
     const you = el('circle', { cx: nowX, cy: mainY, r: 7, class: 'life-now' }, svg);
     you.dataset.tip = `<b>YOU ARE HERE</b><br>${fmt(t)}`;
+    requestAnimationFrame(renderScrub);
   }
 
   // Tooltip + selection on timeline
@@ -425,52 +446,213 @@
   });
   svg.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
 
-  // Drag-to-pan
-  let drag = null;
+  // ---------- Scroll & zoom ----------
+  // Mouse: drag to pan, wheel to move through time, Ctrl/⌘ + wheel (or trackpad pinch) to zoom.
+  // Touch: swipe to pan, two-finger pinch to zoom. Keyboard: ← → pan, + − zoom, 0 fit, T present.
+  const scrub = $('#scrub'), scrubWin = $('#scrubWin'), zoomSlider = $('#zoomSlider');
+  const pts = new Map();
+  let drag = null, pinch = null;
+
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    drag = { x: e.clientX, left: wrap.scrollLeft, moved: false };
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) drag = { x: e.clientX, left: wrap.scrollLeft, moved: false };
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, ppd: geom.ppd };
+      if (drag) drag.moved = true; // a pinch is never a click
+    }
   });
   window.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt(pinch.ppd * dist / pinch.dist, (a.x + b.x) / 2);
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x;
     if (Math.abs(dx) > 4) { drag.moved = true; wrap.classList.add('dragging'); }
     if (drag.moved) wrap.scrollLeft = drag.left - dx;
   });
-  window.addEventListener('pointerup', (e) => {
+  const endPointer = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) drag = null; return; }
     if (!drag) return;
     const wasDrag = drag.moved;
     drag = null; wrap.classList.remove('dragging');
-    if (wasDrag) return;
+    if (wasDrag || e.type === 'pointercancel') return;
     const g = e.target.closest && e.target.closest('.branch-g');
     if (g && svg.contains(g)) openDrawer(g.dataset.id);
+  };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
+  // Zoom to a pixels-per-day value, keeping the date under clientX fixed on screen.
+  function zoomAt(newPpd, clientX) {
+    if (!geom) return;
+    const r = wrap.getBoundingClientRect();
+    const offset = clamp((clientX ?? r.left + r.width / 2) - r.left, 0, r.width);
+    const dayAt = (wrap.scrollLeft + offset - MARGIN_L) / geom.ppd;
+    const ppd = clamp(newPpd, geom.fitPpd, Math.max(geom.fitPpd, MAX_PPD));
+    viewSpan = ppd <= geom.fitPpd * 1.001 ? null : geom.viewW / ppd;
+    prefs.span = viewSpan; savePrefs();
+    renderTimeline();
+    wrap.scrollLeft = MARGIN_L + dayAt * geom.ppd - offset;
+    updateScrub();
+  }
+  const zoomBy = (f, clientX) => zoomAt(geom.ppd * f, clientX);
+  function setSpan(days) { // preset spans, centred on the middle of the current view
+    if (!geom) return;
+    zoomAt(days ? geom.viewW / days : geom.fitPpd);
+  }
+  // Scroll to a position. Long trips snap most of the way first, then glide the last
+  // stretch, so jumps across a very wide (zoomed-in) timeline stay quick and reliable.
+  function glideTo(left) {
+    const target = clamp(left, 0, wrap.scrollWidth - wrap.clientWidth);
+    const delta = target - wrap.scrollLeft;
+    const near = wrap.clientWidth * 0.75;
+    if (Math.abs(delta) > near * 2) wrap.scrollLeft = target - Math.sign(delta) * near;
+    wrap.scrollTo({ left: target, behavior: 'smooth' });
+  }
+  function panBy(fraction) { glideTo(wrap.scrollLeft + wrap.clientWidth * fraction); }
+  function flashNow() {
+    const n = svg.querySelector('.life-now'); if (!n) return;
+    n.classList.remove('flash'); void n.getBoundingClientRect(); n.classList.add('flash');
+  }
+  function scrollToNow(smooth = true) {
+    if (!geom) return;
+    // If everything already fits on screen there is nothing to scroll, so zoom in on today.
+    if (smooth && wrap.scrollWidth <= wrap.clientWidth + 1 && geom.totalDays > 200) {
+      viewSpan = 182; prefs.span = viewSpan; savePrefs();
+      renderTimeline();
+    }
+    const left = geom.x(today()) - wrap.clientWidth / 2;
+    if (smooth) glideTo(left); else wrap.scrollLeft = left;
+    updateScrub();
+    flashNow();
+  }
+
+  wrap.addEventListener('wheel', (e) => {
+    if (!geom) return;
+    if (e.ctrlKey || e.metaKey) { // Ctrl/⌘ + wheel, and trackpad pinch
+      e.preventDefault();
+      zoomBy(Math.exp(-clamp(e.deltaY, -60, 60) * 0.01), e.clientX);
+      return;
+    }
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const maxLeft = wrap.scrollWidth - wrap.clientWidth;
+    if ((d < 0 && wrap.scrollLeft <= 0) || (d > 0 && wrap.scrollLeft >= maxLeft - 1)) return; // at an edge: let the page scroll
+    e.preventDefault();
+    wrap.scrollLeft += d;
+  }, { passive: false });
+
+  wrap.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'ArrowLeft') panBy(e.shiftKey ? -0.6 : -0.2);
+    else if (k === 'ArrowRight') panBy(e.shiftKey ? 0.6 : 0.2);
+    else if (k === '+' || k === '=') zoomBy(1.4);
+    else if (k === '-' || k === '_') zoomBy(1 / 1.4);
+    else if (k === '0') setSpan(null);
+    else if (k === 't' || k === 'T') scrollToNow();
+    else if (k === 'Home') glideTo(0);
+    else if (k === 'End') glideTo(wrap.scrollWidth);
+    else return;
+    e.preventDefault();
   });
 
-  function setZoom(next, anchorRatio = 0.5) {
-    const oldW = svg.clientWidth || geom?.width || 1;
-    const anchor = (wrap.scrollLeft + wrap.clientWidth * anchorRatio) / oldW;
-    zoom = clamp(next, 0.5, 12);
-    renderTimeline();
-    wrap.scrollLeft = anchor * geom.width - wrap.clientWidth * anchorRatio;
-  }
-  function scrollToNow() {
-    if (!geom) return;
-    wrap.scrollTo({ left: geom.x(today()) - wrap.clientWidth / 2, behavior: 'smooth' });
-  }
-  $$('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
+  // Control buttons
+  $('#tlControls').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
     sfx.click();
-    const z = b.dataset.zoom;
-    if (z === 'in') setZoom(zoom * 1.5);
-    else if (z === 'out') setZoom(zoom / 1.5);
-    else if (z === 'fit') { zoom = 1; renderTimeline(); wrap.scrollLeft = 0; }
-    else scrollToNow();
-  }));
-  wrap.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const r = wrap.getBoundingClientRect();
-    setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), (e.clientX - r.left) / r.width);
-  }, { passive: false });
+    const a = b.dataset.tl;
+    if (a === 'in') zoomBy(1.5);
+    else if (a === 'out') zoomBy(1 / 1.5);
+    else if (a === 'now') scrollToNow();
+    else if (a === 'start') glideTo(0);
+    else if (a === 'end') glideTo(wrap.scrollWidth);
+    else if (a === 'back') panBy(-0.6);
+    else if (a === 'fwd') panBy(0.6);
+    else if (b.dataset.span !== undefined) setSpan(Number(b.dataset.span) || null);
+  });
+
+  // Log-scale zoom slider: 0 = fit all, 1000 = max zoom
+  zoomSlider.addEventListener('input', () => {
+    const maxP = Math.max(geom.fitPpd, MAX_PPD);
+    zoomAt(geom.fitPpd * Math.pow(maxP / geom.fitPpd, zoomSlider.value / 1000));
+  });
+
+  function spanText(days) {
+    if (days < 45) return `${Math.round(days)} DAYS`;
+    if (days < 600) return `≈ ${Math.round(days / 30.4)} MONTHS`;
+    return `≈ ${(days / 365).toFixed(1)} YEARS`;
+  }
+
+  // Scrubber: an overview of the whole range with a draggable window for the visible part.
+  function renderScrub() {
+    if (!geom) return;
+    const { min, totalDays } = geom;
+    const pct = (d) => ((typeof d === 'string' ? parseDate(d) : d) - min) / DAY / totalDays * 100;
+    const goals = [...archive.goals].sort((a, b) => parseDate(a.start) - parseDate(b.start));
+    let html = '';
+    for (let y = min.getFullYear() + 1; y <= geom.max.getFullYear(); y++) {
+      html += `<span class="scrub-year" style="left:${pct(new Date(y, 0, 1))}%">${y}</span>`;
+    }
+    html += goals.map((g, i) => {
+      const end = g.completedAt || g.target;
+      return `<i class="scrub-goal sg-${status(g)}" style="left:${pct(g.start)}%;width:${Math.max(0.5, pct(end) - pct(g.start))}%;top:${6 + (i % 5) * 5}px"></i>`;
+    }).join('');
+    html += `<b class="scrub-now" style="left:${pct(today())}%"></b>`;
+    $('#scrubMarks').innerHTML = html;
+    updateScrub();
+  }
+  function updateStickyLabels() {
+    if (!geom) return;
+    const left = wrap.scrollLeft + 14;
+    geom.labels.forEach(({ els, lx, maxX }) => {
+      const nx = clamp(left, lx, maxX);
+      els.forEach((n) => n.setAttribute('x', nx));
+    });
+  }
+  function updateScrub() {
+    if (!geom) return;
+    updateStickyLabels();
+    const W = geom.width;
+    scrubWin.style.left = `${wrap.scrollLeft / W * 100}%`;
+    scrubWin.style.width = `${Math.min(100, wrap.clientWidth / W * 100)}%`;
+    const span = wrap.clientWidth / geom.ppd;
+    $('#zoomReadout').textContent = viewSpan === null || geom.ppd <= geom.fitPpd * 1.001 ? `ALL TIME · ${spanText(span)}` : spanText(span);
+    const maxP = Math.max(geom.fitPpd, MAX_PPD);
+    zoomSlider.value = maxP > geom.fitPpd ? Math.round(Math.log(geom.ppd / geom.fitPpd) / Math.log(maxP / geom.fitPpd) * 1000) : 0;
+    $$('[data-span]').forEach((b) => {
+      const d = Number(b.dataset.span);
+      b.classList.toggle('active', d ? Math.abs(span - d) / d < 0.08 : geom.ppd <= geom.fitPpd * 1.001);
+    });
+  }
+  let scrubRaf = 0;
+  wrap.addEventListener('scroll', () => { cancelAnimationFrame(scrubRaf); scrubRaf = requestAnimationFrame(updateScrub); });
+
+  let scrubDrag = null;
+  scrub.addEventListener('pointerdown', (e) => {
+    const r = scrub.getBoundingClientRect();
+    const winR = scrubWin.getBoundingClientRect();
+    const onWin = e.clientX >= winR.left && e.clientX <= winR.right;
+    // Clicking outside the window centres it there; then drag either way.
+    const grab = onWin ? e.clientX - winR.left : winR.width / 2;
+    scrubDrag = { r, grab };
+    scrub.setPointerCapture(e.pointerId);
+    moveScrub(e.clientX);
+  });
+  scrub.addEventListener('pointermove', (e) => { if (scrubDrag) moveScrub(e.clientX); });
+  scrub.addEventListener('pointerup', () => { scrubDrag = null; });
+  scrub.addEventListener('pointercancel', () => { scrubDrag = null; });
+  function moveScrub(clientX) {
+    const { r, grab } = scrubDrag;
+    wrap.scrollLeft = (clientX - grab - r.left) / r.width * geom.width;
+  }
 
   // ---------- Case file cards ----------
   function renderCards() {
@@ -503,7 +685,7 @@
     const b = e.target.closest('.chip'); if (!b) return;
     sfx.click();
     filter = b.dataset.filter;
-    $$('.chip').forEach((c) => c.classList.toggle('active', c === b));
+    $$('#filters .chip').forEach((c) => c.classList.toggle('active', c === b));
     renderCards();
   });
 
@@ -758,12 +940,12 @@
   function renderAll() { renderStats(); renderTimeline(); renderCards(); }
 
   let resizeT;
-  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(renderTimeline, 120); });
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => zoomAt(geom.ppd), 120); });
 
   syncSound();
   tickClock(); setInterval(tickClock, 1000);
   save();
   renderAll();
-  requestAnimationFrame(scrollToNow);
+  requestAnimationFrame(() => scrollToNow(false));
   boot();
 })();
