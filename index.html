@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>T.G.A. — Temporal Goals Authority</title>
+  <meta name="description" content="A retro, TVA-inspired goal tracker that shows your goals as timelines branching off your Life Line. Free, private, runs in your browser." />
+  <meta name="theme-color" content="#140b04" />
+  <meta property="og:title" content="T.G.A. — Temporal Goals Authority" />
+  <meta property="og:description" content="Track your goals as branching timelines in a retro 70s terminal." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23140b04'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ffa53a' stroke-width='5'/%3E%3Cpath d='M32 18v14l9 6' fill='none' stroke='%23ffa53a' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
@@ -50,18 +55,13 @@
   <nav class="toolbar">
     <button id="btnNew" class="btn btn-primary">+ OPEN NEW TIMELINE</button>
     <div class="group">
-      <span class="label">ZOOM</span>
-      <button class="btn" data-zoom="out" title="Zoom out">−</button>
-      <button class="btn" data-zoom="fit">FIT</button>
-      <button class="btn" data-zoom="in" title="Zoom in">+</button>
-      <button class="btn" data-zoom="now">JUMP TO PRESENT</button>
-    </div>
-    <div class="group">
       <button id="btnExport" class="btn">EXPORT ARCHIVE</button>
       <label class="btn">IMPORT ARCHIVE<input id="fileImport" type="file" accept="application/json" hidden /></label>
       <button id="btnSound" class="btn" title="Toggle sound">SOUND: ON</button>
     </div>
   </nav>
+
+  <div id="notice" class="notice hidden" role="status"></div>
 
   <main>
     <section class="panel monitor">
@@ -76,7 +76,39 @@
           <i class="lg lg-decay"></i>DECAYING (IDLE)
         </span>
       </div>
-      <div id="timelineWrap" class="timeline-wrap">
+      <div id="tlControls" class="tl-controls">
+        <div class="tl-row">
+          <button class="btn icon" data-tl="start" title="Jump to the beginning (Home)">⏮</button>
+          <button class="btn icon" data-tl="back" title="Scroll back in time (←)">◀</button>
+          <div id="scrub" class="scrub" title="Drag the window to scroll through time">
+            <div id="scrubMarks" class="scrub-marks"></div>
+            <div id="scrubWin" class="scrub-win"></div>
+          </div>
+          <button class="btn icon" data-tl="fwd" title="Scroll forward in time (→)">▶</button>
+          <button class="btn icon" data-tl="end" title="Jump to the end (End)">⏭</button>
+        </div>
+        <div class="tl-row wrap-row">
+          <div class="group">
+            <span class="label">ZOOM</span>
+            <button class="btn icon" data-tl="out" title="Zoom out (−)">−</button>
+            <input id="zoomSlider" class="zoom-slider" type="range" min="0" max="1000" value="0" aria-label="Zoom level" />
+            <button class="btn icon" data-tl="in" title="Zoom in (+)">+</button>
+            <span id="zoomReadout" class="zoom-readout">—</span>
+          </div>
+          <div class="group spans">
+            <span class="label">VIEW</span>
+            <button class="chip" data-span="30">1M</button>
+            <button class="chip" data-span="91">3M</button>
+            <button class="chip" data-span="182">6M</button>
+            <button class="chip" data-span="365">1Y</button>
+            <button class="chip" data-span="730">2Y</button>
+            <button class="chip" data-span="0">ALL</button>
+          </div>
+          <button class="btn" data-tl="now" title="Centre on today (T)">◉ PRESENT</button>
+        </div>
+        <p class="tl-hint">DRAG or SCROLL to travel through time · CTRL/⌘ + SCROLL or PINCH to zoom · Keys: ← → + − 0 T</p>
+      </div>
+      <div id="timelineWrap" class="timeline-wrap" tabindex="0" aria-label="Goal timeline. Use arrow keys to scroll and plus or minus to zoom.">
         <svg id="timeline" xmlns="http://www.w3.org/2000/svg"></svg>
         <div id="emptyState" class="empty hidden">
           <p>NO TIMELINES ON RECORD.</p>
@@ -144,10 +176,23 @@
     </form>
   </div>
 
+  <div id="dialog" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="modal-card dialog-card">
+      <div class="form-head"><span id="dlgTitle"></span></div>
+      <p id="dlgBody" class="dlg-body"></p>
+      <div id="dlgExtra" class="dlg-extra"></div>
+      <div class="form-actions">
+        <button type="button" class="btn" id="dlgCancel">CANCEL</button>
+        <button type="button" class="btn btn-primary" id="dlgOk">CONFIRM</button>
+      </div>
+    </div>
+  </div>
+
   <div id="stamp" class="stamp hidden"></div>
 
   <footer class="foot">
-    T.G.A. TERMINAL v1.0 &nbsp;//&nbsp; ALL RECORDS STORED LOCALLY IN THIS BROWSER &nbsp;//&nbsp; A fan-inspired retro tool
+    T.G.A. TERMINAL v1.1 &nbsp;//&nbsp; ALL RECORDS STORED LOCALLY IN THIS BROWSER<br />
+    <span class="disclaimer">An unofficial fan project inspired by the look of <i>Loki</i>. Not affiliated with or endorsed by Marvel or Disney.</span>
   </footer>
 
   <script src="app.js"></script>

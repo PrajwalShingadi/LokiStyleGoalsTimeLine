@@ -1,6 +1,6 @@
 /* T.G.A. — Temporal Goals Authority
  * A retro, bureaucratic goal tracker that renders goals as branching timelines.
- * Vanilla JS, no dependencies. Data is stored in localStorage.
+ * Vanilla JS, no dependencies. Data is stored in localStorage (safely: failures never break the app).
  */
 (() => {
   'use strict';
@@ -31,15 +31,28 @@
   const fmt = (s) => { const d = typeof s === 'string' ? parseDate(s) : s; return d ? `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : '—'; };
 
   // ---------- State ----------
+  // Storage can be missing or throw (private mode, sandboxed frames): never let that break the app.
+  let storageOk = true;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { storageOk = false; return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { storageOk = false; } },
+  };
+  const session = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+  };
   let archive = load();
-  let prefs = Object.assign({ sound: true }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
+  let prefs = { sound: true };
+  try { Object.assign(prefs, JSON.parse(store.get(PREF_KEY) || '{}')); } catch { /* bad prefs: use defaults */ }
   let selectedId = null;
   let filter = 'all';
-  let zoom = 1; // multiplier over "fit"
+  // Visible time span in days (null = fit everything). Remembered between visits.
+  let viewSpan = prefs.span === undefined ? 180 : prefs.span;
+  const MAX_PPD = 90; // max zoom: pixels per day
   let editingId = null;
 
   function load() {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = store.get(STORE_KEY);
     if (raw) {
       try {
         const data = JSON.parse(raw);
@@ -48,8 +61,8 @@
     }
     return seed();
   }
-  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(archive)); }
-  function savePrefs() { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }
+  function save() { store.set(STORE_KEY, JSON.stringify(archive)); }
+  function savePrefs() { store.set(PREF_KEY, JSON.stringify(prefs)); }
 
   function seed() {
     const t = today();
@@ -60,29 +73,29 @@
       seq: 4,
       goals: [
         {
-          id: uid(), code: 'TG-0001', title: 'Run a half marathon', category: 'HEALTH',
-          description: 'Build endurance from couch to 21.1 km. (Demo record — edit or prune it.)',
+          demo: true, id: uid(), code: 'TG-0001', title: 'Run a half marathon', category: 'HEALTH',
+          description: 'Build endurance from couch to 21.1 km.',
           start: iso(-60), target: iso(120), completedAt: null, createdAt: iso(-60),
           milestones: [ms('Run 5K without stopping', iso(-30), true), ms('Run 10K', iso(10)), ms('Run 15K', iso(60)), ms('Register for race', iso(80))],
           logs: [log('Check-in: 7K long run done.', -2), log('Milestone complete: Run 5K without stopping', -30), log('Timeline opened.', -60)],
         },
         {
-          id: uid(), code: 'TG-0002', title: 'Ship a portfolio website', category: 'CAREER',
-          description: 'A personal site to showcase projects. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0002', title: 'Ship a portfolio website', category: 'CAREER',
+          description: 'A personal site to showcase projects.',
           start: iso(-90), target: iso(-7), completedAt: null, createdAt: iso(-90),
           milestones: [ms('Pick a design', iso(-70), true), ms('Write project case studies', iso(-20)), ms('Deploy', iso(-7))],
           logs: [log('Timeline opened.', -90)],
         },
         {
-          id: uid(), code: 'TG-0003', title: 'Read 12 books', category: 'LEARNING',
-          description: 'One book a month. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0003', title: 'Read 12 books', category: 'LEARNING',
+          description: 'One book a month.',
           start: iso(-150), target: iso(40), completedAt: iso(-10), createdAt: iso(-150),
           milestones: [ms('Books 1–4', iso(-110), true), ms('Books 5–8', iso(-60), true), ms('Books 9–12', iso(-10), true)],
           logs: [log('Timeline opened.', -150), log('Timeline SEALED. Objective achieved.', -10)],
         },
         {
-          id: uid(), code: 'TG-0004', title: 'Learn conversational Spanish', category: 'LEARNING',
-          description: 'Hold a 15-minute conversation with a native speaker. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0004', title: 'Learn conversational Spanish', category: 'LEARNING',
+          description: 'Hold a 15-minute conversation with a native speaker.',
           start: iso(-20), target: iso(200), completedAt: null, createdAt: iso(-20),
           milestones: [ms('Finish A1 course', iso(30)), ms('First tutor session'), ms('A2 certificate', iso(150))],
           logs: [log('Timeline opened.', -20)],
@@ -133,6 +146,8 @@
 
   const STATUS_TEXT = { stable: 'STABLE', risk: 'BRANCHING', nexus: 'NEXUS EVENT', sealed: 'SEALED' };
   const STATUS_ORDER = { nexus: 0, risk: 1, stable: 2, sealed: 3 };
+  // Older saves marked demo goals only in their description.
+  const isDemo = (g) => g.demo || /\(Demo record/.test(g.description || '');
   const getGoal = (id) => archive.goals.find((g) => g.id === id);
   const addLog = (g, text) => g.logs.unshift({ at: new Date().toISOString(), text });
 
@@ -166,10 +181,37 @@
     sfx.stamp();
   }
 
+  // ---------- In-app dialogs (browser confirm/alert are blocked in some embeds) ----------
+  const dlg = $('#dialog');
+  let dlgResolve = null;
+  function ask({ title, body = '', ok = 'CONFIRM', cancel = 'CANCEL', tone = '' }) {
+    if (dlgResolve) dlgResolve(false);
+    $('#dlgTitle').textContent = title;
+    $('#dlgBody').textContent = body;
+    const okBtn = $('#dlgOk'), cancelBtn = $('#dlgCancel');
+    okBtn.textContent = ok;
+    okBtn.className = `btn ${tone === 'danger' ? 'btn-danger' : tone === 'ok' ? 'btn-ok' : 'btn-primary'}`;
+    cancelBtn.textContent = cancel || '';
+    cancelBtn.classList.toggle('hidden', !cancel);
+    $('#dlgExtra').innerHTML = '';
+    dlg.classList.remove('hidden');
+    setTimeout(() => okBtn.focus(), 20);
+    return new Promise((res) => { dlgResolve = res; });
+  }
+  const tell = (title, body) => ask({ title, body, ok: 'UNDERSTOOD', cancel: null });
+  function closeDialog(result) {
+    dlg.classList.add('hidden');
+    const r = dlgResolve; dlgResolve = null;
+    if (r) r(result);
+  }
+  $('#dlgOk').addEventListener('click', () => closeDialog(true));
+  $('#dlgCancel').addEventListener('click', () => closeDialog(false));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) closeDialog(false); });
+
   // ---------- Boot sequence ----------
   function boot() {
     const el = $('#boot');
-    if (sessionStorage.getItem('tga.booted')) { el.classList.add('done'); return; }
+    if (session.get('tga.booted')) { el.classList.add('done'); return; }
     const lines = [
       'T.G.A. TEMPORAL TERMINAL  //  MODEL 1973-B',
       '',
@@ -182,7 +224,7 @@
     ];
     const pre = $('#bootText');
     let i = 0, j = 0, timer;
-    const finish = () => { clearTimeout(timer); el.classList.add('done'); sessionStorage.setItem('tga.booted', '1'); };
+    const finish = () => { clearTimeout(timer); el.classList.add('done'); session.set('tga.booted', '1'); };
     const tick = () => {
       if (i >= lines.length) { timer = setTimeout(finish, 700); return; }
       if (j <= lines[i].length) { pre.textContent = lines.slice(0, i).join('\n') + (i ? '\n' : '') + lines[i].slice(0, j) + '█'; j += 2; timer = setTimeout(tick, 12); }
@@ -246,7 +288,7 @@
     const totalDays = Math.max(30, daysBetween(min, max));
     const viewW = wrap.clientWidth || 900;
     const fitPpd = (viewW - MARGIN_L - MARGIN_R) / totalDays;
-    const ppd = fitPpd * zoom;
+    const ppd = clamp(viewSpan ? viewW / viewSpan : fitPpd, fitPpd, Math.max(fitPpd, MAX_PPD));
     const width = Math.max(viewW, MARGIN_L + MARGIN_R + totalDays * ppd);
     const x = (d) => MARGIN_L + ((typeof d === 'string' ? parseDate(d) : d) - min) / DAY * ppd;
 
@@ -258,7 +300,7 @@
     svg.setAttribute('width', width);
     svg.setAttribute('height', height);
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    geom = { x, width, ppd, fitPpd, min };
+    geom = { x, width, ppd, fitPpd, min, max, totalDays, viewW, labels: [] };
 
     // defs
     const defs = el('defs', {}, svg);
@@ -280,6 +322,22 @@
         lbl.textContent = step === 12 ? m.getFullYear() : `${MONTHS[m.getMonth()]} '${String(m.getFullYear()).slice(2)}`;
       }
       m = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+    }
+
+    // Week ticks (Mondays) when zoomed in close
+    if (ppd * 7 >= 56) {
+      let w = addDays(min, (8 - min.getDay()) % 7);
+      while (w <= max) {
+        const sinceMonth = (w.getDate() - 1) * ppd;
+        const toNextMonth = (new Date(w.getFullYear(), w.getMonth() + 1, 0).getDate() - w.getDate() + 1) * ppd;
+        if (sinceMonth > 68 && toNextMonth > 24) { // keep clear of the month labels
+          const wx = x(w);
+          el('line', { x1: wx, x2: wx, y1: height - 40, y2: height - 30, class: 'axis-tick week' }, axis);
+          const wl = el('text', { x: wx + 3, y: height - 12, class: 'axis-label week' }, axis);
+          wl.textContent = String(w.getDate()).padStart(2, '0');
+        }
+        w = addDays(w, 7);
+      }
     }
 
     // Life Line: the central spine every goal branches from.
@@ -389,6 +447,8 @@
       const code = el('text', { x: lx, y: laneY + 18, class: 'goal-code' }, grp);
       if (g.id === selectedId) code.setAttribute('visibility', 'hidden');
       code.textContent = `${g.code} // ${g.category} // ${Math.round(p * 100)}%`;
+      // Labels slide along their branch so they stay readable while scrolling.
+      geom.labels.push({ els: [title, code], lx, maxX: Math.max(lx, endX - 120) });
       if (dc.level) {
         const tag = el('tspan', { class: `decay-tag d${dc.level}` }, code);
         tag.textContent = ` // ${dc.level === 3 ? '☠' : '◌'} ${dc.name} · ${dc.idle}D IDLE`;
@@ -410,6 +470,7 @@
     el('circle', { cx: nowX, cy: mainY, r: 14, class: 'life-pulse' }, svg);
     const you = el('circle', { cx: nowX, cy: mainY, r: 7, class: 'life-now' }, svg);
     you.dataset.tip = `<b>YOU ARE HERE</b><br>${fmt(t)}`;
+    requestAnimationFrame(renderScrub);
   }
 
   // Tooltip + selection on timeline
@@ -425,52 +486,213 @@
   });
   svg.addEventListener('mouseleave', () => tooltip.classList.add('hidden'));
 
-  // Drag-to-pan
-  let drag = null;
+  // ---------- Scroll & zoom ----------
+  // Mouse: drag to pan, wheel to move through time, Ctrl/⌘ + wheel (or trackpad pinch) to zoom.
+  // Touch: swipe to pan, two-finger pinch to zoom. Keyboard: ← → pan, + − zoom, 0 fit, T present.
+  const scrub = $('#scrub'), scrubWin = $('#scrubWin'), zoomSlider = $('#zoomSlider');
+  const pts = new Map();
+  let drag = null, pinch = null;
+
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    drag = { x: e.clientX, left: wrap.scrollLeft, moved: false };
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) drag = { x: e.clientX, left: wrap.scrollLeft, moved: false };
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, ppd: geom.ppd };
+      if (drag) drag.moved = true; // a pinch is never a click
+    }
   });
   window.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt(pinch.ppd * dist / pinch.dist, (a.x + b.x) / 2);
+      return;
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x;
     if (Math.abs(dx) > 4) { drag.moved = true; wrap.classList.add('dragging'); }
     if (drag.moved) wrap.scrollLeft = drag.left - dx;
   });
-  window.addEventListener('pointerup', (e) => {
+  const endPointer = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (pinch) { if (pts.size < 2) pinch = null; if (!pts.size) drag = null; return; }
     if (!drag) return;
     const wasDrag = drag.moved;
     drag = null; wrap.classList.remove('dragging');
-    if (wasDrag) return;
+    if (wasDrag || e.type === 'pointercancel') return;
     const g = e.target.closest && e.target.closest('.branch-g');
     if (g && svg.contains(g)) openDrawer(g.dataset.id);
+  };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
+
+  // Zoom to a pixels-per-day value, keeping the date under clientX fixed on screen.
+  function zoomAt(newPpd, clientX) {
+    if (!geom) return;
+    const r = wrap.getBoundingClientRect();
+    const offset = clamp((clientX ?? r.left + r.width / 2) - r.left, 0, r.width);
+    const dayAt = (wrap.scrollLeft + offset - MARGIN_L) / geom.ppd;
+    const ppd = clamp(newPpd, geom.fitPpd, Math.max(geom.fitPpd, MAX_PPD));
+    viewSpan = ppd <= geom.fitPpd * 1.001 ? null : geom.viewW / ppd;
+    prefs.span = viewSpan; savePrefs();
+    renderTimeline();
+    wrap.scrollLeft = MARGIN_L + dayAt * geom.ppd - offset;
+    updateScrub();
+  }
+  const zoomBy = (f, clientX) => zoomAt(geom.ppd * f, clientX);
+  function setSpan(days) { // preset spans, centred on the middle of the current view
+    if (!geom) return;
+    zoomAt(days ? geom.viewW / days : geom.fitPpd);
+  }
+  // Scroll to a position. Long trips snap most of the way first, then glide the last
+  // stretch, so jumps across a very wide (zoomed-in) timeline stay quick and reliable.
+  function glideTo(left) {
+    const target = clamp(left, 0, wrap.scrollWidth - wrap.clientWidth);
+    const delta = target - wrap.scrollLeft;
+    const near = wrap.clientWidth * 0.75;
+    if (Math.abs(delta) > near * 2) wrap.scrollLeft = target - Math.sign(delta) * near;
+    wrap.scrollTo({ left: target, behavior: 'smooth' });
+  }
+  function panBy(fraction) { glideTo(wrap.scrollLeft + wrap.clientWidth * fraction); }
+  function flashNow() {
+    const n = svg.querySelector('.life-now'); if (!n) return;
+    n.classList.remove('flash'); void n.getBoundingClientRect(); n.classList.add('flash');
+  }
+  function scrollToNow(smooth = true) {
+    if (!geom) return;
+    // If everything already fits on screen there is nothing to scroll, so zoom in on today.
+    if (smooth && wrap.scrollWidth <= wrap.clientWidth + 1 && geom.totalDays > 200) {
+      viewSpan = 182; prefs.span = viewSpan; savePrefs();
+      renderTimeline();
+    }
+    const left = geom.x(today()) - wrap.clientWidth / 2;
+    if (smooth) glideTo(left); else wrap.scrollLeft = left;
+    updateScrub();
+    flashNow();
+  }
+
+  wrap.addEventListener('wheel', (e) => {
+    if (!geom) return;
+    if (e.ctrlKey || e.metaKey) { // Ctrl/⌘ + wheel, and trackpad pinch
+      e.preventDefault();
+      zoomBy(Math.exp(-clamp(e.deltaY, -60, 60) * 0.01), e.clientX);
+      return;
+    }
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const maxLeft = wrap.scrollWidth - wrap.clientWidth;
+    if ((d < 0 && wrap.scrollLeft <= 0) || (d > 0 && wrap.scrollLeft >= maxLeft - 1)) return; // at an edge: let the page scroll
+    e.preventDefault();
+    wrap.scrollLeft += d;
+  }, { passive: false });
+
+  wrap.addEventListener('keydown', (e) => {
+    const k = e.key;
+    if (k === 'ArrowLeft') panBy(e.shiftKey ? -0.6 : -0.2);
+    else if (k === 'ArrowRight') panBy(e.shiftKey ? 0.6 : 0.2);
+    else if (k === '+' || k === '=') zoomBy(1.4);
+    else if (k === '-' || k === '_') zoomBy(1 / 1.4);
+    else if (k === '0') setSpan(null);
+    else if (k === 't' || k === 'T') scrollToNow();
+    else if (k === 'Home') glideTo(0);
+    else if (k === 'End') glideTo(wrap.scrollWidth);
+    else return;
+    e.preventDefault();
   });
 
-  function setZoom(next, anchorRatio = 0.5) {
-    const oldW = svg.clientWidth || geom?.width || 1;
-    const anchor = (wrap.scrollLeft + wrap.clientWidth * anchorRatio) / oldW;
-    zoom = clamp(next, 0.5, 12);
-    renderTimeline();
-    wrap.scrollLeft = anchor * geom.width - wrap.clientWidth * anchorRatio;
-  }
-  function scrollToNow() {
-    if (!geom) return;
-    wrap.scrollTo({ left: geom.x(today()) - wrap.clientWidth / 2, behavior: 'smooth' });
-  }
-  $$('[data-zoom]').forEach((b) => b.addEventListener('click', () => {
+  // Control buttons
+  $('#tlControls').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
     sfx.click();
-    const z = b.dataset.zoom;
-    if (z === 'in') setZoom(zoom * 1.5);
-    else if (z === 'out') setZoom(zoom / 1.5);
-    else if (z === 'fit') { zoom = 1; renderTimeline(); wrap.scrollLeft = 0; }
-    else scrollToNow();
-  }));
-  wrap.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    const r = wrap.getBoundingClientRect();
-    setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), (e.clientX - r.left) / r.width);
-  }, { passive: false });
+    const a = b.dataset.tl;
+    if (a === 'in') zoomBy(1.5);
+    else if (a === 'out') zoomBy(1 / 1.5);
+    else if (a === 'now') scrollToNow();
+    else if (a === 'start') glideTo(0);
+    else if (a === 'end') glideTo(wrap.scrollWidth);
+    else if (a === 'back') panBy(-0.6);
+    else if (a === 'fwd') panBy(0.6);
+    else if (b.dataset.span !== undefined) setSpan(Number(b.dataset.span) || null);
+  });
+
+  // Log-scale zoom slider: 0 = fit all, 1000 = max zoom
+  zoomSlider.addEventListener('input', () => {
+    const maxP = Math.max(geom.fitPpd, MAX_PPD);
+    zoomAt(geom.fitPpd * Math.pow(maxP / geom.fitPpd, zoomSlider.value / 1000));
+  });
+
+  function spanText(days) {
+    if (days < 45) return `${Math.round(days)} DAYS`;
+    if (days < 600) return `≈ ${Math.round(days / 30.4)} MONTHS`;
+    return `≈ ${(days / 365).toFixed(1)} YEARS`;
+  }
+
+  // Scrubber: an overview of the whole range with a draggable window for the visible part.
+  function renderScrub() {
+    if (!geom) return;
+    const { min, totalDays } = geom;
+    const pct = (d) => ((typeof d === 'string' ? parseDate(d) : d) - min) / DAY / totalDays * 100;
+    const goals = [...archive.goals].sort((a, b) => parseDate(a.start) - parseDate(b.start));
+    let html = '';
+    for (let y = min.getFullYear() + 1; y <= geom.max.getFullYear(); y++) {
+      html += `<span class="scrub-year" style="left:${pct(new Date(y, 0, 1))}%">${y}</span>`;
+    }
+    html += goals.map((g, i) => {
+      const end = g.completedAt || g.target;
+      return `<i class="scrub-goal sg-${status(g)}" style="left:${pct(g.start)}%;width:${Math.max(0.5, pct(end) - pct(g.start))}%;top:${6 + (i % 5) * 5}px"></i>`;
+    }).join('');
+    html += `<b class="scrub-now" style="left:${pct(today())}%"></b>`;
+    $('#scrubMarks').innerHTML = html;
+    updateScrub();
+  }
+  function updateStickyLabels() {
+    if (!geom) return;
+    const left = wrap.scrollLeft + 14;
+    geom.labels.forEach(({ els, lx, maxX }) => {
+      const nx = clamp(left, lx, maxX);
+      els.forEach((n) => n.setAttribute('x', nx));
+    });
+  }
+  function updateScrub() {
+    if (!geom) return;
+    updateStickyLabels();
+    const W = geom.width;
+    scrubWin.style.left = `${wrap.scrollLeft / W * 100}%`;
+    scrubWin.style.width = `${Math.min(100, wrap.clientWidth / W * 100)}%`;
+    const span = wrap.clientWidth / geom.ppd;
+    $('#zoomReadout').textContent = viewSpan === null || geom.ppd <= geom.fitPpd * 1.001 ? `ALL TIME · ${spanText(span)}` : spanText(span);
+    const maxP = Math.max(geom.fitPpd, MAX_PPD);
+    zoomSlider.value = maxP > geom.fitPpd ? Math.round(Math.log(geom.ppd / geom.fitPpd) / Math.log(maxP / geom.fitPpd) * 1000) : 0;
+    $$('[data-span]').forEach((b) => {
+      const d = Number(b.dataset.span);
+      b.classList.toggle('active', d ? Math.abs(span - d) / d < 0.08 : geom.ppd <= geom.fitPpd * 1.001);
+    });
+  }
+  let scrubRaf = 0;
+  wrap.addEventListener('scroll', () => { cancelAnimationFrame(scrubRaf); scrubRaf = requestAnimationFrame(updateScrub); });
+
+  let scrubDrag = null;
+  scrub.addEventListener('pointerdown', (e) => {
+    const r = scrub.getBoundingClientRect();
+    const winR = scrubWin.getBoundingClientRect();
+    const onWin = e.clientX >= winR.left && e.clientX <= winR.right;
+    // Clicking outside the window centres it there; then drag either way.
+    const grab = onWin ? e.clientX - winR.left : winR.width / 2;
+    scrubDrag = { r, grab };
+    scrub.setPointerCapture(e.pointerId);
+    moveScrub(e.clientX);
+  });
+  scrub.addEventListener('pointermove', (e) => { if (scrubDrag) moveScrub(e.clientX); });
+  scrub.addEventListener('pointerup', () => { scrubDrag = null; });
+  scrub.addEventListener('pointercancel', () => { scrubDrag = null; });
+  function moveScrub(clientX) {
+    const { r, grab } = scrubDrag;
+    wrap.scrollLeft = (clientX - grab - r.left) / r.width * geom.width;
+  }
 
   // ---------- Case file cards ----------
   function renderCards() {
@@ -490,7 +712,7 @@
       return `<article class="card decay-${dc.level}" data-id="${g.id}" tabindex="0">
         ${dc.level ? `<span class="card-decay">${dc.level === 3 ? '☠' : '◌'} ${dc.name} · IDLE ${dc.idle} DAYS</span>` : ''}
         <span class="status ${st}">${STATUS_TEXT[st]}</span>
-        <div class="code">${esc(g.code)} // ${esc(g.category)}</div>
+        <div class="code">${esc(g.code)} // ${esc(g.category)}${isDemo(g) ? ' // DEMO' : ''}</div>
         <h3>${esc(g.title)}</h3>
         <div class="bar"><div style="width:${p}%"></div></div>
         <div class="meta"><span>${p}% · ${done}/${g.milestones.length} MILESTONES</span><span>${when}</span></div>
@@ -503,7 +725,7 @@
     const b = e.target.closest('.chip'); if (!b) return;
     sfx.click();
     filter = b.dataset.filter;
-    $$('.chip').forEach((c) => c.classList.toggle('active', c === b));
+    $$('#filters .chip').forEach((c) => c.classList.toggle('active', c === b));
     renderCards();
   });
 
@@ -594,7 +816,10 @@
     m.done ? sfx.good() : sfx.click();
     const allDone = g.milestones.length && g.milestones.every((x) => x.done);
     commit();
-    if (allDone && !g.completedAt && confirm('All milestones complete. Seal this timeline as ACHIEVED?')) seal(g);
+    if (allDone && !g.completedAt) {
+      ask({ title: 'ALL MILESTONES COMPLETE', body: `Seal "${g.title}" as ACHIEVED? Its branch will merge back into your Life Line.`, ok: 'SEAL TIMELINE ✓', cancel: 'NOT YET', tone: 'ok' })
+        .then((yes) => { if (yes && !g.completedAt) seal(g); });
+    }
   });
 
   drawer.addEventListener('click', (e) => {
@@ -618,10 +843,13 @@
     if (act === 'seal') seal(g);
     if (act === 'reopen') { g.completedAt = null; addLog(g, 'Timeline reopened.'); showStamp('REOPENED'); commit(); }
     if (act === 'prune') {
-      if (!confirm(`Prune timeline ${g.code} "${g.title}"? This deletes it permanently.`)) return;
-      archive.goals = archive.goals.filter((x) => x.id !== g.id);
-      sfx.bad(); showStamp('PRUNED', 'red');
-      closeDrawer(); commit();
+      ask({ title: `PRUNE ${g.code}?`, body: `"${g.title}" will be deleted permanently, with its milestones and log. This cannot be undone.`, ok: 'PRUNE TIMELINE', tone: 'danger' })
+        .then((yes) => {
+          if (!yes) return;
+          archive.goals = archive.goals.filter((x) => x.id !== g.id);
+          sfx.bad(); showStamp('PRUNED', 'red');
+          closeDrawer(); commit();
+        });
     }
   });
 
@@ -674,7 +902,8 @@
   modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) closeModal(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!modal.classList.contains('hidden')) closeModal();
+    if (!dlg.classList.contains('hidden')) closeDialog(false);
+    else if (!modal.classList.contains('hidden')) closeModal();
     else if (drawer.classList.contains('open')) closeDrawer();
   });
 
@@ -728,12 +957,28 @@
   // ---------- Import / export / prefs ----------
   $('#btnExport').addEventListener('click', () => {
     sfx.click();
-    const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `tga-archive-${toISO(today())}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const json = JSON.stringify(archive, null, 2);
+    ask({
+      title: 'EXPORT ARCHIVE',
+      body: `Back up all ${archive.goals.length} timelines. Download the file, or copy the text and save it somewhere safe. Restore it later with IMPORT ARCHIVE.`,
+      ok: 'DOWNLOAD FILE', cancel: 'CLOSE',
+    }).then((yes) => {
+      if (!yes) return;
+      try {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        a.download = `tga-archive-${toISO(today())}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      } catch { tell('DOWNLOAD BLOCKED', 'This page cannot start downloads here. Use COPY instead.'); }
+    });
+    const box = $('#dlgExtra');
+    box.innerHTML = '<textarea id="dlgJson" rows="6" readonly></textarea><button type="button" class="btn" id="dlgCopy">COPY TO CLIPBOARD</button>';
+    const ta = $('#dlgJson'); ta.value = json;
+    $('#dlgCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(json); $('#dlgCopy').textContent = 'COPIED ✓'; sfx.good(); }
+      catch { ta.focus(); ta.select(); $('#dlgCopy').textContent = 'SELECTED — PRESS CTRL/⌘+C'; }
+    });
   });
   $('#fileImport').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -741,12 +986,13 @@
       const data = JSON.parse(await file.text());
       if (!Array.isArray(data.goals)) throw new Error('missing goals');
       data.goals.forEach((g) => { g.milestones = g.milestones || []; g.logs = g.logs || []; g.id = g.id || uid(); });
-      if (!confirm(`Import ${data.goals.length} timelines? This replaces your current archive.`)) return;
+      const yes = await ask({ title: 'IMPORT ARCHIVE', body: `Import ${data.goals.length} timelines? This replaces your current ${archive.goals.length}. Export first if you want to keep them.`, ok: 'IMPORT', tone: 'danger' });
+      if (!yes) return;
       archive = { seq: data.seq || data.goals.length, goals: data.goals };
       selectedId = null; drawer.classList.remove('open');
       showStamp('RESTORED'); commit();
     } catch {
-      sfx.bad(); alert('Archive rejected: not a valid T.G.A. export file.');
+      sfx.bad(); tell('ARCHIVE REJECTED', 'That file is not a valid T.G.A. export.');
     } finally { e.target.value = ''; }
   });
   const soundBtn = $('#btnSound');
@@ -755,15 +1001,36 @@
 
   // ---------- Render loop ----------
   function commit() { save(); renderAll(); if (selectedId) renderDrawer(); }
-  function renderAll() { renderStats(); renderTimeline(); renderCards(); }
+  function renderAll() { renderStats(); renderTimeline(); renderCards(); renderNotice(); }
+  function renderNotice() {
+    const n = archive.goals.filter(isDemo).length;
+    const el = $('#notice');
+    if (!storageOk) {
+      el.innerHTML = '<span>⚠ STORAGE UNAVAILABLE: this browser is not saving your timelines. Use EXPORT ARCHIVE to keep a copy.</span>';
+    } else if (n) {
+      el.innerHTML = `<span>◆ YOU ARE VIEWING ${n} DEMO TIMELINE${n > 1 ? 'S' : ''}. Explore them, then clear them to start your own.</span><button class="btn" id="btnClearDemo">CLEAR DEMO &amp; START FRESH</button>`;
+    } else { el.innerHTML = ''; }
+    el.classList.toggle('hidden', !el.innerHTML);
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.id !== 'btnClearDemo') return;
+    sfx.click();
+    ask({ title: 'CLEAR DEMO TIMELINES?', body: 'The demo goals will be removed. Any goals you created yourself stay.', ok: 'CLEAR DEMO', tone: 'danger' })
+      .then((yes) => {
+        if (!yes) return;
+        archive.goals = archive.goals.filter((g) => !isDemo(g));
+        if (selectedId && !getGoal(selectedId)) closeDrawer();
+        showStamp('CLEARED'); commit();
+      });
+  });
 
   let resizeT;
-  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(renderTimeline, 120); });
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => zoomAt(geom.ppd), 120); });
 
   syncSound();
   tickClock(); setInterval(tickClock, 1000);
   save();
   renderAll();
-  requestAnimationFrame(scrollToNow);
+  requestAnimationFrame(() => scrollToNow(false));
   boot();
 })();
