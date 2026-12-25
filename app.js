@@ -1,6 +1,6 @@
 /* T.G.A. — Temporal Goals Authority
  * A retro, bureaucratic goal tracker that renders goals as branching timelines.
- * Vanilla JS, no dependencies. Data is stored in localStorage.
+ * Vanilla JS, no dependencies. Data is stored in localStorage (safely: failures never break the app).
  */
 (() => {
   'use strict';
@@ -31,8 +31,19 @@
   const fmt = (s) => { const d = typeof s === 'string' ? parseDate(s) : s; return d ? `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${d.getFullYear()}` : '—'; };
 
   // ---------- State ----------
+  // Storage can be missing or throw (private mode, sandboxed frames): never let that break the app.
+  let storageOk = true;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { storageOk = false; return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { storageOk = false; } },
+  };
+  const session = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* ignore */ } },
+  };
   let archive = load();
-  let prefs = Object.assign({ sound: true }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
+  let prefs = { sound: true };
+  try { Object.assign(prefs, JSON.parse(store.get(PREF_KEY) || '{}')); } catch { /* bad prefs: use defaults */ }
   let selectedId = null;
   let filter = 'all';
   // Visible time span in days (null = fit everything). Remembered between visits.
@@ -41,7 +52,7 @@
   let editingId = null;
 
   function load() {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = store.get(STORE_KEY);
     if (raw) {
       try {
         const data = JSON.parse(raw);
@@ -50,8 +61,8 @@
     }
     return seed();
   }
-  function save() { localStorage.setItem(STORE_KEY, JSON.stringify(archive)); }
-  function savePrefs() { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); }
+  function save() { store.set(STORE_KEY, JSON.stringify(archive)); }
+  function savePrefs() { store.set(PREF_KEY, JSON.stringify(prefs)); }
 
   function seed() {
     const t = today();
@@ -62,29 +73,29 @@
       seq: 4,
       goals: [
         {
-          id: uid(), code: 'TG-0001', title: 'Run a half marathon', category: 'HEALTH',
-          description: 'Build endurance from couch to 21.1 km. (Demo record — edit or prune it.)',
+          demo: true, id: uid(), code: 'TG-0001', title: 'Run a half marathon', category: 'HEALTH',
+          description: 'Build endurance from couch to 21.1 km.',
           start: iso(-60), target: iso(120), completedAt: null, createdAt: iso(-60),
           milestones: [ms('Run 5K without stopping', iso(-30), true), ms('Run 10K', iso(10)), ms('Run 15K', iso(60)), ms('Register for race', iso(80))],
           logs: [log('Check-in: 7K long run done.', -2), log('Milestone complete: Run 5K without stopping', -30), log('Timeline opened.', -60)],
         },
         {
-          id: uid(), code: 'TG-0002', title: 'Ship a portfolio website', category: 'CAREER',
-          description: 'A personal site to showcase projects. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0002', title: 'Ship a portfolio website', category: 'CAREER',
+          description: 'A personal site to showcase projects.',
           start: iso(-90), target: iso(-7), completedAt: null, createdAt: iso(-90),
           milestones: [ms('Pick a design', iso(-70), true), ms('Write project case studies', iso(-20)), ms('Deploy', iso(-7))],
           logs: [log('Timeline opened.', -90)],
         },
         {
-          id: uid(), code: 'TG-0003', title: 'Read 12 books', category: 'LEARNING',
-          description: 'One book a month. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0003', title: 'Read 12 books', category: 'LEARNING',
+          description: 'One book a month.',
           start: iso(-150), target: iso(40), completedAt: iso(-10), createdAt: iso(-150),
           milestones: [ms('Books 1–4', iso(-110), true), ms('Books 5–8', iso(-60), true), ms('Books 9–12', iso(-10), true)],
           logs: [log('Timeline opened.', -150), log('Timeline SEALED. Objective achieved.', -10)],
         },
         {
-          id: uid(), code: 'TG-0004', title: 'Learn conversational Spanish', category: 'LEARNING',
-          description: 'Hold a 15-minute conversation with a native speaker. (Demo record.)',
+          demo: true, id: uid(), code: 'TG-0004', title: 'Learn conversational Spanish', category: 'LEARNING',
+          description: 'Hold a 15-minute conversation with a native speaker.',
           start: iso(-20), target: iso(200), completedAt: null, createdAt: iso(-20),
           milestones: [ms('Finish A1 course', iso(30)), ms('First tutor session'), ms('A2 certificate', iso(150))],
           logs: [log('Timeline opened.', -20)],
@@ -135,6 +146,8 @@
 
   const STATUS_TEXT = { stable: 'STABLE', risk: 'BRANCHING', nexus: 'NEXUS EVENT', sealed: 'SEALED' };
   const STATUS_ORDER = { nexus: 0, risk: 1, stable: 2, sealed: 3 };
+  // Older saves marked demo goals only in their description.
+  const isDemo = (g) => g.demo || /\(Demo record/.test(g.description || '');
   const getGoal = (id) => archive.goals.find((g) => g.id === id);
   const addLog = (g, text) => g.logs.unshift({ at: new Date().toISOString(), text });
 
@@ -168,10 +181,37 @@
     sfx.stamp();
   }
 
+  // ---------- In-app dialogs (browser confirm/alert are blocked in some embeds) ----------
+  const dlg = $('#dialog');
+  let dlgResolve = null;
+  function ask({ title, body = '', ok = 'CONFIRM', cancel = 'CANCEL', tone = '' }) {
+    if (dlgResolve) dlgResolve(false);
+    $('#dlgTitle').textContent = title;
+    $('#dlgBody').textContent = body;
+    const okBtn = $('#dlgOk'), cancelBtn = $('#dlgCancel');
+    okBtn.textContent = ok;
+    okBtn.className = `btn ${tone === 'danger' ? 'btn-danger' : tone === 'ok' ? 'btn-ok' : 'btn-primary'}`;
+    cancelBtn.textContent = cancel || '';
+    cancelBtn.classList.toggle('hidden', !cancel);
+    $('#dlgExtra').innerHTML = '';
+    dlg.classList.remove('hidden');
+    setTimeout(() => okBtn.focus(), 20);
+    return new Promise((res) => { dlgResolve = res; });
+  }
+  const tell = (title, body) => ask({ title, body, ok: 'UNDERSTOOD', cancel: null });
+  function closeDialog(result) {
+    dlg.classList.add('hidden');
+    const r = dlgResolve; dlgResolve = null;
+    if (r) r(result);
+  }
+  $('#dlgOk').addEventListener('click', () => closeDialog(true));
+  $('#dlgCancel').addEventListener('click', () => closeDialog(false));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) closeDialog(false); });
+
   // ---------- Boot sequence ----------
   function boot() {
     const el = $('#boot');
-    if (sessionStorage.getItem('tga.booted')) { el.classList.add('done'); return; }
+    if (session.get('tga.booted')) { el.classList.add('done'); return; }
     const lines = [
       'T.G.A. TEMPORAL TERMINAL  //  MODEL 1973-B',
       '',
@@ -184,7 +224,7 @@
     ];
     const pre = $('#bootText');
     let i = 0, j = 0, timer;
-    const finish = () => { clearTimeout(timer); el.classList.add('done'); sessionStorage.setItem('tga.booted', '1'); };
+    const finish = () => { clearTimeout(timer); el.classList.add('done'); session.set('tga.booted', '1'); };
     const tick = () => {
       if (i >= lines.length) { timer = setTimeout(finish, 700); return; }
       if (j <= lines[i].length) { pre.textContent = lines.slice(0, i).join('\n') + (i ? '\n' : '') + lines[i].slice(0, j) + '█'; j += 2; timer = setTimeout(tick, 12); }
@@ -672,7 +712,7 @@
       return `<article class="card decay-${dc.level}" data-id="${g.id}" tabindex="0">
         ${dc.level ? `<span class="card-decay">${dc.level === 3 ? '☠' : '◌'} ${dc.name} · IDLE ${dc.idle} DAYS</span>` : ''}
         <span class="status ${st}">${STATUS_TEXT[st]}</span>
-        <div class="code">${esc(g.code)} // ${esc(g.category)}</div>
+        <div class="code">${esc(g.code)} // ${esc(g.category)}${isDemo(g) ? ' // DEMO' : ''}</div>
         <h3>${esc(g.title)}</h3>
         <div class="bar"><div style="width:${p}%"></div></div>
         <div class="meta"><span>${p}% · ${done}/${g.milestones.length} MILESTONES</span><span>${when}</span></div>
@@ -776,7 +816,10 @@
     m.done ? sfx.good() : sfx.click();
     const allDone = g.milestones.length && g.milestones.every((x) => x.done);
     commit();
-    if (allDone && !g.completedAt && confirm('All milestones complete. Seal this timeline as ACHIEVED?')) seal(g);
+    if (allDone && !g.completedAt) {
+      ask({ title: 'ALL MILESTONES COMPLETE', body: `Seal "${g.title}" as ACHIEVED? Its branch will merge back into your Life Line.`, ok: 'SEAL TIMELINE ✓', cancel: 'NOT YET', tone: 'ok' })
+        .then((yes) => { if (yes && !g.completedAt) seal(g); });
+    }
   });
 
   drawer.addEventListener('click', (e) => {
@@ -800,10 +843,13 @@
     if (act === 'seal') seal(g);
     if (act === 'reopen') { g.completedAt = null; addLog(g, 'Timeline reopened.'); showStamp('REOPENED'); commit(); }
     if (act === 'prune') {
-      if (!confirm(`Prune timeline ${g.code} "${g.title}"? This deletes it permanently.`)) return;
-      archive.goals = archive.goals.filter((x) => x.id !== g.id);
-      sfx.bad(); showStamp('PRUNED', 'red');
-      closeDrawer(); commit();
+      ask({ title: `PRUNE ${g.code}?`, body: `"${g.title}" will be deleted permanently, with its milestones and log. This cannot be undone.`, ok: 'PRUNE TIMELINE', tone: 'danger' })
+        .then((yes) => {
+          if (!yes) return;
+          archive.goals = archive.goals.filter((x) => x.id !== g.id);
+          sfx.bad(); showStamp('PRUNED', 'red');
+          closeDrawer(); commit();
+        });
     }
   });
 
@@ -856,7 +902,8 @@
   modal.addEventListener('click', (e) => { if (e.target === modal || e.target.closest('[data-close]')) closeModal(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!modal.classList.contains('hidden')) closeModal();
+    if (!dlg.classList.contains('hidden')) closeDialog(false);
+    else if (!modal.classList.contains('hidden')) closeModal();
     else if (drawer.classList.contains('open')) closeDrawer();
   });
 
@@ -910,12 +957,28 @@
   // ---------- Import / export / prefs ----------
   $('#btnExport').addEventListener('click', () => {
     sfx.click();
-    const blob = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `tga-archive-${toISO(today())}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const json = JSON.stringify(archive, null, 2);
+    ask({
+      title: 'EXPORT ARCHIVE',
+      body: `Back up all ${archive.goals.length} timelines. Download the file, or copy the text and save it somewhere safe. Restore it later with IMPORT ARCHIVE.`,
+      ok: 'DOWNLOAD FILE', cancel: 'CLOSE',
+    }).then((yes) => {
+      if (!yes) return;
+      try {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+        a.download = `tga-archive-${toISO(today())}.json`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      } catch { tell('DOWNLOAD BLOCKED', 'This page cannot start downloads here. Use COPY instead.'); }
+    });
+    const box = $('#dlgExtra');
+    box.innerHTML = '<textarea id="dlgJson" rows="6" readonly></textarea><button type="button" class="btn" id="dlgCopy">COPY TO CLIPBOARD</button>';
+    const ta = $('#dlgJson'); ta.value = json;
+    $('#dlgCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(json); $('#dlgCopy').textContent = 'COPIED ✓'; sfx.good(); }
+      catch { ta.focus(); ta.select(); $('#dlgCopy').textContent = 'SELECTED — PRESS CTRL/⌘+C'; }
+    });
   });
   $('#fileImport').addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
@@ -923,12 +986,13 @@
       const data = JSON.parse(await file.text());
       if (!Array.isArray(data.goals)) throw new Error('missing goals');
       data.goals.forEach((g) => { g.milestones = g.milestones || []; g.logs = g.logs || []; g.id = g.id || uid(); });
-      if (!confirm(`Import ${data.goals.length} timelines? This replaces your current archive.`)) return;
+      const yes = await ask({ title: 'IMPORT ARCHIVE', body: `Import ${data.goals.length} timelines? This replaces your current ${archive.goals.length}. Export first if you want to keep them.`, ok: 'IMPORT', tone: 'danger' });
+      if (!yes) return;
       archive = { seq: data.seq || data.goals.length, goals: data.goals };
       selectedId = null; drawer.classList.remove('open');
       showStamp('RESTORED'); commit();
     } catch {
-      sfx.bad(); alert('Archive rejected: not a valid T.G.A. export file.');
+      sfx.bad(); tell('ARCHIVE REJECTED', 'That file is not a valid T.G.A. export.');
     } finally { e.target.value = ''; }
   });
   const soundBtn = $('#btnSound');
@@ -937,7 +1001,28 @@
 
   // ---------- Render loop ----------
   function commit() { save(); renderAll(); if (selectedId) renderDrawer(); }
-  function renderAll() { renderStats(); renderTimeline(); renderCards(); }
+  function renderAll() { renderStats(); renderTimeline(); renderCards(); renderNotice(); }
+  function renderNotice() {
+    const n = archive.goals.filter(isDemo).length;
+    const el = $('#notice');
+    if (!storageOk) {
+      el.innerHTML = '<span>⚠ STORAGE UNAVAILABLE: this browser is not saving your timelines. Use EXPORT ARCHIVE to keep a copy.</span>';
+    } else if (n) {
+      el.innerHTML = `<span>◆ YOU ARE VIEWING ${n} DEMO TIMELINE${n > 1 ? 'S' : ''}. Explore them, then clear them to start your own.</span><button class="btn" id="btnClearDemo">CLEAR DEMO &amp; START FRESH</button>`;
+    } else { el.innerHTML = ''; }
+    el.classList.toggle('hidden', !el.innerHTML);
+  }
+  document.addEventListener('click', (e) => {
+    if (e.target.id !== 'btnClearDemo') return;
+    sfx.click();
+    ask({ title: 'CLEAR DEMO TIMELINES?', body: 'The demo goals will be removed. Any goals you created yourself stay.', ok: 'CLEAR DEMO', tone: 'danger' })
+      .then((yes) => {
+        if (!yes) return;
+        archive.goals = archive.goals.filter((g) => !isDemo(g));
+        if (selectedId && !getGoal(selectedId)) closeDrawer();
+        showStamp('CLEARED'); commit();
+      });
+  });
 
   let resizeT;
   window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => zoomAt(geom.ppd), 120); });

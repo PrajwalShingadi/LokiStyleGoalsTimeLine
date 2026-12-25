@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>T.G.A. — Temporal Goals Authority</title>
+  <meta name="description" content="A retro, TVA-inspired goal tracker that shows your goals as timelines branching off your Life Line. Free, private, runs in your browser." />
+  <meta name="theme-color" content="#140b04" />
+  <meta property="og:title" content="T.G.A. — Temporal Goals Authority" />
+  <meta property="og:description" content="Track your goals as branching timelines in a retro 70s terminal." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23140b04'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ffa53a' stroke-width='5'/%3E%3Cpath d='M32 18v14l9 6' fill='none' stroke='%23ffa53a' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
@@ -55,6 +60,8 @@
       <button id="btnSound" class="btn" title="Toggle sound">SOUND: ON</button>
     </div>
   </nav>
+
+  <div id="notice" class="notice hidden" role="status"></div>
 
   <main>
     <section class="panel monitor">
@@ -169,10 +176,23 @@
     </form>
   </div>
 
+  <div id="dialog" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="modal-card dialog-card">
+      <div class="form-head"><span id="dlgTitle"></span></div>
+      <p id="dlgBody" class="dlg-body"></p>
+      <div id="dlgExtra" class="dlg-extra"></div>
+      <div class="form-actions">
+        <button type="button" class="btn" id="dlgCancel">CANCEL</button>
+        <button type="button" class="btn btn-primary" id="dlgOk">CONFIRM</button>
+      </div>
+    </div>
+  </div>
+
   <div id="stamp" class="stamp hidden"></div>
 
   <footer class="foot">
-    T.G.A. TERMINAL v1.0 &nbsp;//&nbsp; ALL RECORDS STORED LOCALLY IN THIS BROWSER &nbsp;//&nbsp; A fan-inspired retro tool
+    T.G.A. TERMINAL v1.1 &nbsp;//&nbsp; ALL RECORDS STORED LOCALLY IN THIS BROWSER<br />
+    <span class="disclaimer">An unofficial fan project inspired by the look of <i>Loki</i>. Not affiliated with or endorsed by Marvel or Disney.</span>
   </footer>
 
   <script src="app.js"></script>

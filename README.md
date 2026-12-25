@@ -2,12 +2,16 @@
 
 A retro, 70s-bureaucracy / CRT-terminal goal tracker that shows each goal as a **timeline branching off your Life Line**. The look is inspired by the TVA from *Loki*.
 
+**▶ Live:** https://prajwalshingadi.github.io/LokiStyleGoalsTimeLine/
+
 ## Run it
-No build step. Open `index.html` in a browser, or serve the folder:
+No build step and no dependencies. Open `index.html` in a browser, or serve the folder:
 
 ```bash
 python3 -m http.server 8000
 ```
+
+It works on desktop and phone. Your data never leaves your browser (see *Storage* below).
 
 ## How it works
 - **Open New Timeline**: register a goal with a start (branch point), a target (convergence) and milestones (`Milestone | YYYY-MM-DD`, date optional).
@@ -37,4 +41,10 @@ python3 -m http.server 8000
   - Clearing site data or browsing history, or using private/incognito mode, erases it.
   - Use **Export Archive** to download a `.json` backup, and **Import Archive** to restore it or move it to another device.
 
-Demo timelines are seeded on first launch. Prune them when you're ready.
+Demo timelines load on first launch so you can see every status. A banner lets you clear them all at once with **Clear demo & start fresh**. Goals you create yourself are kept.
+
+Confirmations such as pruning, importing and sealing use in-app dialogs. Sounds can be muted, and animations are reduced if your device asks for reduced motion.
+
+---
+
+*An unofficial fan project inspired by the look of* Loki. *Not affiliated with or endorsed by Marvel or Disney.*

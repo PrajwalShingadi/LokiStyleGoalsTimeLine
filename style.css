@@ -422,3 +422,50 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(.7) sepia
 .axis-label.week { font-size: 10px; opacity: .7; }
 .life-now.flash { animation: nowFlash 1.2s ease-out 2; }
 @keyframes nowFlash { 0% { r: 7; } 30% { r: 16; fill: #fff3dc; } 100% { r: 7; } }
+
+/* ---------- Notices & dialogs ---------- */
+.notice {
+  margin: 0 28px 12px; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border: 1px dashed var(--amber); background: rgba(255,165,58,.07); color: var(--cream); font-size: 12px; letter-spacing: .1em;
+}
+.dialog-card { width: min(480px, 100%); }
+.dlg-body { margin: 0; line-height: 1.55; color: var(--cream); }
+.dlg-extra { display: flex; flex-direction: column; gap: 8px; }
+.dlg-extra:empty { display: none; }
+.dlg-extra textarea { font-size: 11px; resize: vertical; }
+#dialog { z-index: 70; }
+.disclaimer { display: inline-block; margin-top: 4px; opacity: .8; letter-spacing: .06em; text-transform: none; }
+.btn:focus-visible, .chip:focus-visible, .card:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+@media (max-width: 900px) { .notice { margin: 0 16px 12px; } }
+
+/* Respect reduced-motion settings: keep the look, drop the movement. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .crt { animation: none; }
+}
+
+/* Compact phone layout: get the timeline onto the first screen */
+@media (max-width: 600px) {
+  .topbar { padding: 12px 14px; gap: 10px; }
+  .brand { gap: 10px; }
+  .seal svg { width: 34px; height: 34px; }
+  h1 { font-size: 24px; letter-spacing: .05em; line-height: 1; }
+  .tagline { display: none; }
+  .clock .label { display: none; }
+  .clock #clock { font-size: 22px; }
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 10px 14px; }
+  .stat { padding: 6px 8px; gap: 2px; }
+  .stat-num { font-size: 26px; }
+  .stat-label { font-size: 8px; letter-spacing: .08em; line-height: 1.2; }
+  .stat.wide { flex-direction: row; align-items: center; gap: 8px; }
+  .stat.wide .stat-label { flex: none; width: 70px; }
+  .stat.wide .meter { flex: 1; }
+  .stat-num.small { font-size: 20px; }
+  .toolbar { padding: 0 14px 10px; gap: 6px; }
+  .toolbar .group { flex-wrap: wrap; }
+  .toolbar .btn { padding: 6px 8px; font-size: 11px; }
+  .notice { margin: 0 14px 10px; font-size: 11px; }
+  main { padding: 0 10px 20px; }
+  .tl-controls { padding: 8px; }
+  .cards { grid-template-columns: minmax(0, 1fr); padding: 12px 10px; }
+}
