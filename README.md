@@ -45,6 +45,9 @@ Demo timelines load on first launch so you can see every status. A banner lets y
 
 Confirmations such as pruning, importing and sealing use in-app dialogs. Sounds can be muted, and animations are reduced if your device asks for reduced motion.
 
+## License
+[MIT](LICENSE): free to use, modify and share, as long as the copyright notice is kept.
+
 ---
 
 *An unofficial fan project inspired by the look of* Loki. *Not affiliated with or endorsed by Marvel or Disney.*
